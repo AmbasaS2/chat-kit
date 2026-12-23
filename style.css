@@ -115,3 +115,13 @@
     .ck-popup.ck-editor textarea.ck-text { min-height:108px; max-height:34dvh; }
     .ck-popup.ck-editor textarea.ck-original-full { min-height:132px; }
 }
+/* Only created inside an editor or while a requested rewrite is active. */
+.ck-popup.ck-editor textarea.ck-instruction { min-height:56px; max-height:22dvh; padding:7px!important; }
+.ck-rewrite-status {
+    top:max(8px, calc(var(--topBarBlockSize,40px) + 8px)); right:8px;
+    width:max-content; max-width:calc(100vw - 16px); padding:6px 8px;
+    display:flex; align-items:center; gap:6px; border-radius:9px;
+    z-index:30001; font-size:12px;
+}
+.ck-rewrite-status .ck-task-label { min-width:0; overflow-wrap:anywhere; }
+.ck-rewrite-status .ck-button,.ck-rewrite-status .ck-close { flex:none; }

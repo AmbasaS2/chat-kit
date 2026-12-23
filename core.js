@@ -291,6 +291,12 @@ export function manualSpan(source,start,end){
     const text=source.slice(start,end);
     return text.trim()?{start,end,text}:null;
 }
+// Only ST's last character response can be switched back and forth natively.
+export function canFork(target, chat) {
+    const msg=target?.msg;
+    return !!msg&&target.chat===chat&&chat[target.index]===msg&&target.index===chat.length-1&&
+        !msg.is_user&&!msg.is_system&&!msg.extra?.isSmallSys&&msg.extra?.swipeable!==false;
+}
 export function swipeDeletionOrder(count, keep) {
     if(!Number.isSafeInteger(count)||!Number.isSafeInteger(keep)||count<2||keep<0||keep>=count) return [];
     return Array.from({length:count},(_,i)=>count-1-i).filter(i=>i!==keep);

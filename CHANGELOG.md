@@ -3,6 +3,7 @@
 ## 1.0.5
 
 - Clarify the SillyTavern refresh action label.
+- Add on-demand AI passage editing, non-modal review and native new-swipe saving.
 
 ## 1.0.4
 

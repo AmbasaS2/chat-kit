@@ -3,7 +3,10 @@ export const chat=[{mes:'The **blue** sky.',name:'Alex',is_user:true},{mes:'The 
 const listeners={};
 export const es={on(n,f){(listeners[n]??=[]).push(f)},removeListener(n,f){listeners[n]=listeners[n]?.filter(x=>x!==f)},async emit(n,...a){for(const f of listeners[n]||[])await f(...a)}};
 export const events=Object.fromEntries(['CHAT_CHANGED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_DELETED','MESSAGE_SWIPE_DELETED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED','CHARACTER_MESSAGE_RENDERED','USER_MESSAGE_RENDERED','MESSAGE_RECEIVED'].map(x=>[x,x]));
-export const getCurrentChatId=()=> 'fixture';
+export const getCurrentChatId=()=> window.fixtureChatId||'fixture';
+export const main_api='openai';
+export const extractMessageFromData=data=>data?.choices?.[0]?.message?.content;
+export const isSwipingAllowed=()=>true;
 export const isGenerating=()=>false;
 export const saveSettingsDebounced=()=>{};
 export const saveChatConditional=async()=>{window.saveCount=(window.saveCount||0)+1};
@@ -13,6 +16,16 @@ export function render(){document.querySelector('#chat').innerHTML='';chat.forEa
  let text=document.createElement('div');text.className='mes_text';text.textContent=m.extra?.display_text||m.mes;text.innerHTML=text.innerHTML.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');e.append(text);document.querySelector('#chat').append(e);
 });}
 export function updateMessageBlock(i,m){const e=document.querySelector('[mesid="'+i+'"] .mes_text');e.textContent=m.extra?.display_text||m.mes;e.innerHTML=e.innerHTML.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');}
+export function ensureSwipes(m){
+ if(!Array.isArray(m.swipes))m.swipes=[m.mes];
+ if(m.swipe_id==null)m.swipe_id=0;
+ if(!Array.isArray(m.swipe_info))m.swipe_info=m.swipes.map(()=>({extra:{}}));
+}
+export function syncMesToSwipe(i){const m=chat[i];m.swipes[m.swipe_id]=m.mes;m.swipe_info[m.swipe_id]={extra:structuredClone(m.extra||{}),send_date:m.send_date};return true;}
+export async function swipe(_,direction,{forceMesId:i,forceSwipeId:id}){
+ const m=chat[i];if(direction!=='right'||id>=m.swipes.length)throw Error('Invalid swipe');
+ syncMesToSwipe(i);m.swipe_id=id;m.mes=m.swipes[id];m.extra=structuredClone(m.swipe_info[id].extra);render();await es.emit('MESSAGE_SWIPED',i);
+}
 export async function deleteMessage(i){chat.splice(i,1);render();await es.emit('MESSAGE_DELETED',chat.length);}
 export async function deleteSwipe(i,n){const m=chat[n];m.swipes.splice(i,1);if(i<m.swipe_id)m.swipe_id--;await es.emit('MESSAGE_SWIPE_DELETED',{messageId:n,swipeId:i,newSwipeId:m.swipe_id});}
 // Fixture-owned native display persistence, mirroring the integration contract.
