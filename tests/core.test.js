@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,EditHistory,visibilityRuns} from '../core.js';
+import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -152,4 +152,35 @@ test('visibility range changes only eligible messages and groups consecutive run
     assert.deepEqual(visibilityRuns(chat,0,4,false),{runs:[[0,0],[3,4]],count:3});
     assert.deepEqual(visibilityRuns(chat,0,4,true),{runs:[[2,2]],count:1});
     assert.deepEqual(visibilityRuns(chat,4,5,false),{runs:[],count:0});
+});
+
+test('complete units include verified surrounding quote glue in a multi-unit selection',()=>{
+    const raw='"The door opened." She nodded.';
+    const a=raw.indexOf('The'),b=raw.indexOf('"',1),c=raw.indexOf('She');
+    const units=[{start:a,end:b,sourceText:raw.slice(a,b),ko:'문이 열렸다.'},{start:c,end:raw.length,sourceText:raw.slice(c),ko:'그녀는 고개를 끄덕였다.'}];
+    const msg={mes:raw,extra:{display_text:'"문이 열렸다." 그녀는 고개를 끄덕였다.',phraseDesk:{activeKey:'k',variants:{k:{original:raw,activeMode:'ko',canonical:{complete:true,source:raw,sourceHash:hashText(raw),units}}}}}};
+    const hit=selectionEdit(msg,msg.extra.display_text);
+    assert.equal(hit.text,raw);
+    assert.equal(hit.unitIndex,null);
+    assert.equal(selectionEdit(msg,'"문이 열렸다."').text,'"The door opened."');
+});
+test('adjacent verified partial anchors map across preserved glue but not untranslated gaps',()=>{
+    const msg=fixture(),rec=msg.extra.phraseDesk.variants.one.canonical;
+    rec.complete=false;rec.partial=true;
+    rec.units=rec.units.map((u,i)=>({...u,id:String(i)}));
+    rec.fallbackKorean='문이 열렸다. 방이 조용했다.';
+    rec.fallbackAnchors=rec.units.map(u=>({id:u.id,start:rec.fallbackKorean.indexOf(u.ko),end:rec.fallbackKorean.indexOf(u.ko)+u.ko.length}));
+    assert.equal(selectionEdit(msg,'문이 열렸다. 방이 조용했다.').text,msg.mes);
+    rec.fallbackKorean='문이 열렸다. 알 수 없는 문장. 방이 조용했다.';
+    rec.fallbackAnchors[1].start=rec.fallbackKorean.indexOf(rec.units[1].ko);rec.fallbackAnchors[1].end=rec.fallbackKorean.length;
+    assert.equal(selectionEdit(msg,rec.fallbackKorean),null);
+});
+
+test('a verified display correction maps back to its exact original range',()=>{
+    const base='First bright then still.',shown='First dim then still.',patch=displayPatch(base,shown);
+    const at=shown.indexOf('dim');
+    assert.equal(mapCorrectedSelection(base,shown,patch,{start:at,end:at+3,text:'dim'}).text,'bright');
+    const t=shown.indexOf('still');
+    assert.equal(mapCorrectedSelection(base,shown,patch,{start:t,end:t+5,text:'still'}).text,'still');
+    assert.equal(mapCorrectedSelection(base,shown,patch,{start:at+1,end:at+2,text:'i'}),null);
 });

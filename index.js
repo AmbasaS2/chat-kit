@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,manualSpan,originalSpan,activeCanonical,readableText,displayPatch,displayKey,applyDisplayPatch,EditHistory,visibilityRuns} from './core.js';
+import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -330,16 +330,19 @@ function onPhraseSelectionReady(pd){
 function visibleParts(body,range=null){
     let before='',selected='',after='';
     const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
-    let n;
+    let n,previousBlock=null;
     while((n=walker.nextNode())){
         const e=n.parentElement;
         if(!e||e.closest('script,style,noscript,template,button,textarea,svg,[hidden],[aria-hidden="true"]')||
             !e.getClientRects().length||getComputedStyle(e).visibility==='hidden')continue;
         const t=n.nodeValue||'';
-        if(!range){selected+=t;continue;}
+        const block=e.closest('p,div,li,blockquote,pre,td,th,h1,h2,h3,h4,h5,h6')||body;
+        const boundary=previousBlock&&previousBlock!==block?'\n':'';previousBlock=block;
+        if(!range){selected+=boundary+t;continue;}
         const a=range.comparePoint(n,0),b=range.comparePoint(n,t.length);
-        if(b<0){before+=t;continue;}if(a>0){after+=t;continue;}
+        if(b<0){before+=boundary+t;continue;}if(a>0){after+=boundary+t;continue;}
         const start=n===range.startContainer?range.startOffset:0,end=n===range.endContainer?range.endOffset:t.length;
+        if(start||!selected)before+=boundary;else selected+=boundary;
         before+=t.slice(0,start);selected+=t.slice(start,end);after+=t.slice(end);
     }
     return {before:before.slice(-160),after:after.slice(0,160),full:before+selected+after,start:before.length,end:before.length+selected.length,selected};
@@ -351,17 +354,12 @@ function translationView(msg){
     const key=displayKey(source,base),patch=msg.extra?.[OVERLAY]?.[key];
     return {base,key,patch,text:applyDisplayPatch(base,patch)};
 }
-function setOverlay(msg,key,patch){
-    function put(extra){
-        if(!extra)return;
+function removeLegacyOverlay(msg,key){
+    for(const extra of new Set([msg.extra,msg.swipe_info?.[Number(msg.swipe_id)]?.extra].filter(Boolean))){
+        if(!extra[OVERLAY]||!Object.hasOwn(extra[OVERLAY],key))continue;
         const entries={...extra[OVERLAY]};delete entries[key];
-        if(patch)entries[key]=patch;
-        const keys=Object.keys(entries);for(const k of keys.slice(0,Math.max(0,keys.length-8)))delete entries[k];
         if(Object.keys(entries).length)extra[OVERLAY]=entries;else delete extra[OVERLAY];
     }
-    put(msg.extra??={});
-    const slot=msg.swipe_info?.[Number(msg.swipe_id)]?.extra;
-    if(slot&&slot!==msg.extra)put(slot);
 }
 function paintOverlay(target,force=false){
     if(!target||!current(scope(),target))return;
@@ -406,8 +404,18 @@ function resolveEditJob(job){
             job.displaySpan={start:0,end:view.text.length,text:view.text};job.fullDisplay=true;
         }
         job.view=view;
-        if(view.patch)job.span=null;
-        else job.span=selectionEdit(job.target.msg,job.text,context);
+        if(job.displaySpan&&!job.fullDisplay){
+            let basis=view.text,span=job.displaySpan;
+            if(view.patch){span=mapCorrectedSelection(view.base,basis,view.patch,span);basis=view.base;}
+            let native=null;
+            try{native=globalThis[BRIDGE]?.displayEditInfo?.({message:job.target.msg,source:job.target.source});}catch{}
+            if(native){span=mapCorrectedSelection(native.base,basis,native.patch,span);basis=native.base;}
+            if(span&&(view.patch||native)){
+                job.span=selectionEdit(job.target.msg,span.text,{full:basis,start:span.start,end:span.end,
+                    before:basis.slice(Math.max(0,span.start-160),span.start),after:basis.slice(span.end,span.end+160)});
+                job.corrected=true;
+            }else if(!view.patch&&!native)job.span=selectionEdit(job.target.msg,job.text,context);
+        }else if(!view.patch)job.span=selectionEdit(job.target.msg,job.text,context);
     }else job.span=originalSpan(job.target.source,job.text,context);
     openEditor(job);
 }
@@ -487,9 +495,9 @@ function undoRecord(target){
         const unit=activeCanonical(target.msg)?.record?.units?.[record.unitIndex];
         if(!unit||unit.ko!==record.newTranslation)return null;
     }
-    if(record.kind==='display'){
+    if(record.kind==='native-display'){
         const view=translationView(target.msg);
-        if(!view||view.key!==record.key||view.text!==record.afterDisplay)return null;
+        if(!view||view.base!==record.afterDisplay)return null;
     }
     return record;
 }
@@ -501,11 +509,11 @@ async function undoEdit(target){
             pair=globalThis[BRIDGE]?.prepare?.({message:target.msg,source:target.source,nextSource:record.beforeSource,unitIndex:record.unitIndex,translation:record.oldTranslation});
             if(!pair)return notify(tr('The translation changed. Undo is unavailable.','번역문이 변경되어 되돌릴 수 없습니다.'),'warning');
         }
-        if(record.kind==='display'){
-            const anchor=captureScroll(target.index);
-            setOverlay(target.msg,record.key,record.beforePatch);
-            paintOverlay(snapshot(scope(),target.index),true);restoreScroll(anchor,target.index);
-            await host.saveChatConditional();
+        if(record.kind==='native-display'){
+            const prepared=globalThis[BRIDGE]?.prepareDisplay?.({message:target.msg,source:target.source,
+                display:record.afterDisplay,nextDisplay:record.beforeDisplay});
+            if(!prepared)return notify(tr('The translation changed. Undo is unavailable.','번역문이 변경되어 되돌릴 수 없습니다.'),'warning');
+            await mutateSource(target,target.source,prepared);
         }else await mutateSource(target,record.beforeSource,pair);
         history.remove(record);
         notify(tr('Edit undone.','수정을 되돌렸습니다.'),'success');
@@ -528,15 +536,18 @@ async function saveDisplay(job,value){
     if(!displaySpan||!view||view.key!==job.view?.key||view.text!==job.view.text)return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
     const next=replaceSpan(view.text,displaySpan,value);
     if(next==null||!next.trim())return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
-    if(next===view.text){removePopup();return;}
+    if(next===view.text&&!view.patch){removePopup();return;}
+    let prepared=null;
+    try{prepared=globalThis[BRIDGE]?.prepareDisplay?.({message:target.msg,source:target.source,
+        display:view.base,nextDisplay:next});}catch{}
+    if(!prepared)return notify(tr('Phrase Desk could not accept this correction. Refresh or update Phrase Desk and try again.','Phrase Desk에 번역문을 저장할 수 없습니다. 업데이트 또는 새로고침 후 다시 시도해 주세요.'),'warning');
     removePopup();
     try{await withTarget(target,async()=>{
-        const anchor=captureScroll(target.index);
-        setOverlay(target.msg,view.key,displayPatch(view.base,next));
-        paintOverlay(snapshot(scope(),target.index),true);
-        restoreScroll(anchor,target.index);
-        await host.saveChatConditional();
-        history.push(historyRecord(target,target.source,{kind:'display',key:view.key,beforePatch:view.patch?structuredClone(view.patch):null,afterDisplay:next}));
+        // Native translation storage is authoritative. Remove an older local
+        // patch only after its visible result is included in the new commit.
+        await mutateSource(target,target.source,prepared);
+        if(view.patch){removeLegacyOverlay(target.msg,view.key);await host.saveChatConditional();}
+        if(next!==view.text)history.push(historyRecord(target,target.source,{kind:'native-display',beforeDisplay:view.text,afterDisplay:next}));
         notify(tr('Translation saved.','번역문을 저장했습니다.'),'success');
     });}catch{notify(errorText(),'error');}
 }
@@ -550,7 +561,8 @@ function openEditor(job){
     const origLabel=node('label','ck-label',tr('Original','원문'));origLabel.append(orig);el.append(origLabel);
     let translated=null;
     const bridge=globalThis[BRIDGE];
-    const canPair=job.span.translation!=null&&job.span.unitIndex!=null&&typeof bridge?.prepare==='function';
+    const canonical=job.span.canonical;
+    const canPair=!job.corrected&&!job.view?.patch&&job.span.translation!=null&&job.span.unitIndex!=null&&!canonical?.state?.manualDisplayEdits?.[canonical?.mode]&&typeof bridge?.prepare==='function';
     if(job.span.translation!=null||job.displaySpan){
         translated=node('textarea','text_pole ck-text');translated.rows=3;translated.value=canPair?job.span.translation:(job.displaySpan?.text??job.span.translation);translated.readOnly=!canPair&&!job.displaySpan;
         const label=node('label','ck-label',job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):job.span.manual?tr('Selected text','선택한 문장'):tr('Translation','번역문'));label.append(translated);el.append(label);
@@ -615,19 +627,28 @@ function openManualEditor(job){
     getSelection()?.removeAllRanges();
     const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
-    const selected=job.displaySpan?node('textarea','text_pole ck-text'):node('div','ck-reference',job.text);
-    if(job.displaySpan){selected.value=job.displaySpan.text;selected.rows=3;}
-    field(el,job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):tr('Selected text','선택한 문장'),selected);
-    el.append(node('p','ck-hint',job.displaySpan?tr('To edit the original, select a range below.','원문도 수정하려면 아래에서 해당 구간을 선택해 주세요.'):tr('Select the corresponding original text below.','아래 원문에서 수정할 구간을 선택해 주세요.')));
-    const source=node('textarea','text_pole ck-text ck-original-picker');source.value=job.target.source;source.rows=6;source.readOnly=true;source.wrap='soft';
-    field(el,tr('Original (select a range)','원문 (구간 선택)'),source);
-    const next=button(tr('Edit selection','선택 구간 수정'),()=>{
-        const span=manualSpan(job.target.source,source.selectionStart,source.selectionEnd);
-        if(!span)return notify(tr('Select the text to edit.','수정할 원문을 선택해 주세요.'),'warning');
-        openEditor({...job,span:{...span,translation:job.text,unitIndex:null,manual:true}});
-    });
-    const actions=node('div','ck-actions');actions.append(button(tr('Cancel','취소'),removePopup),next);
-    if(job.displaySpan)actions.append(button(tr('Save translation','번역문 저장'),()=>saveDisplay(job,selected.value)));
+    let translated=null;
+    if(job.displaySpan){
+        translated=node('textarea','text_pole ck-text');translated.value=job.displaySpan.text;translated.rows=3;
+        field(el,job.fullDisplay?tr('Full translation','번역문 전체'):tr('Translation','번역문'),translated);
+    }
+    const source=node('textarea','text_pole ck-text ck-original-full');source.value=job.target.source;source.rows=6;source.wrap='soft';
+    field(el,tr('Full original (no verified match)','원문 전체 (자동 대응 없음)'),source);
+    const actions=node('div','ck-actions');
+    actions.append(button(tr('Cancel','취소'),removePopup),button(tr('Save original','원문 저장'),async()=>{
+        if(!current(scope(),job.target)||blocked()){removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
+        const next=source.value;
+        if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
+        if(!compatibleMarkup(job.target.source,next))return notify(tr('Keep the existing formatting.','기존 서식을 유지해 주세요.'),'warning');
+        if(next===job.target.source){removePopup();return;}
+        removePopup();
+        try{await withTarget(job.target,async()=>{
+            await mutateSource(job.target,next);
+            history.push(historyRecord(job.target,next,{kind:'source'}));
+            notify(tr('Message saved.','메시지를 저장했습니다.'),'success');
+        });}catch{notify(errorText(),'error');}
+    }));
+    if(translated)actions.append(button(tr('Save translation','번역문 저장'),()=>saveDisplay(job,translated.value)));
     el.append(actions);placeEditor(el);
 }
 function field(parent,label,input){const e=node('label','ck-label');e.append(node('span','ck-label-text',label),input);parent.append(e);return input;}

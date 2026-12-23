@@ -180,9 +180,9 @@ export function activeCanonical(msg) {
     // Source-verified swipe takes priority over an outdated activeKey.
     const normalized=raw.replace(/\r\n/g,'\n'),state=root.variants?.[hashText(normalized)]||root.variants?.[root.activeKey]||root;
     const mode=state.activeMode||root.activeMode||'';
-    let language='';try{language=mode.includes(':lang:')?decodeURIComponent(mode.split(':lang:').at(-1)):'';}catch{return null;}
+    let language='ko';try{if(/:lang:[^:]+$/.test(mode))language=decodeURIComponent(mode.split(':lang:').at(-1));}catch{return null;}
     let record=state.canonical;
-    if(language&&String(record?.targetLanguage||'ko')!==language)record=state.canonicals?.[language];
+    if(String(record?.targetLanguage||'ko')!==language||!record)record=state.canonicals?.[language];
     if(!record||!Array.isArray(record.units)||!record.units.length||(!record.complete&&!record.partial))return null;
     const source=record.source??(record.pdSharedSource===true?state.original:null);
     if(typeof source!=='string'||hashText(source)!==record.sourceHash||(state.original&&state.original!==source))return null;
@@ -196,6 +196,7 @@ export function activeCanonical(msg) {
     return {root,state,record,source,mode,language};
 }
 function rawSpan(raw,source,start,end){
+    if(start<0||end>source.length||start>=end)return null;
     if(raw===source)return {start,end,text:raw.slice(start,end)};
     const before=source.slice(Math.max(0,start-100),start),after=source.slice(end,end+100);
     return originalSpan(raw,source.slice(start,end),{before,after});
@@ -236,13 +237,30 @@ export function translationSpan(msg,selection,context){
     const match=chooseMatch(visible.text,needle,context);
     if(match>=0){
         const from=visible.map[match],to=visible.ends[match+needle.length-1];
-        const covered=projection.ranges.filter(r=>r.start<to&&r.end>from);
-        if(covered.length && (record.complete&&!record.partial || covered.length===1 && from>=covered[0].start&&to<=covered[0].end)){
+        const covered=projection.ranges.filter(r=>r.start<to&&r.end>from).sort((a,b)=>a.start-b.start);
+        if(covered.length){
             const first=covered[0],last=covered.at(-1),a=record.units[first.index],b=record.units[last.index];
-            // Preserve any source punctuation/markup outside the recovered units.
-            if(from>=first.start&&to<=last.end){
-                const span=rawSpan(raw,source,a.start,b.end);
-                if(span)return {...span,translation:projection.text.slice(first.start,last.end),unitIndex:first.index===last.index&&record.complete&&!record.partial&&!a.info?first.index:null,canonical:data};
+            // Complete records carry exact source glue, including surrounding quotes.
+            // Partial records can span contiguous anchors only when every intervening
+            // piece of source/target glue is also verified.
+            const complete=record.complete&&!record.partial;
+            const trusted=complete||covered.every((r,i)=>{
+                if(!i)return true;
+                const prev=covered[i-1],left=record.units[prev.index],right=record.units[r.index];
+                const gap=source.slice(left.end,right.start);
+                return r.index===prev.index+1&&prev.end<=r.start&&
+                    /^[\s\p{P}]*$/u.test(gap)&&projection.text.slice(prev.end,r.start)===gap;
+            });
+            const left=Math.min(0,from-first.start),right=Math.max(0,to-last.end);
+            // For partial records, punctuation outside the anchor is usable only
+            // when the exact adjacent source glue is independently preserved.
+            const leftGlue=source.slice(a.start+left,a.start),rightGlue=source.slice(b.end,b.end+right);
+            const edges=complete||(!left||/^[\s\p{P}]+$/u.test(leftGlue)&&leftGlue===projection.text.slice(from,first.start))&&
+                (!right||/^[\s\p{P}]+$/u.test(rightGlue)&&rightGlue===projection.text.slice(last.end,to));
+            if(trusted&&edges){
+                const span=rawSpan(raw,source,a.start+left,b.end+right);
+                if(span)return {...span,translation:projection.text.slice(first.start+left,last.end+right),
+                    unitIndex:first.index===last.index&&complete&&!a.info&&!left&&!right?first.index:null,canonical:data};
             }
         }
     }
@@ -321,6 +339,21 @@ export function displayKey(source,base){return hashText(source)+':'+source.lengt
 export function applyDisplayPatch(base,patch){
     if(!patch||!Number.isSafeInteger(patch.start)||!Number.isSafeInteger(patch.end)||patch.start<0||patch.end<patch.start||patch.end>base.length||typeof patch.replacement!=='string'||base.slice(patch.start,patch.end)!==patch.text)return base;
     return base.slice(0,patch.start)+patch.replacement+base.slice(patch.end);
+}
+// Reverse only exact edit coordinates, never infer a correspondence for a
+// selection that cuts through a replacement or consists solely of inserted text.
+export function mapCorrectedSelection(base,shown,patch,span){
+    if(!patch||!span||!Number.isSafeInteger(patch.start)||!Number.isSafeInteger(patch.end)||
+        patch.start<0||patch.end<patch.start||patch.end>base.length||typeof patch.replacement!=='string'||
+        base.slice(0,patch.start)+patch.replacement+base.slice(patch.end)!==shown||
+        shown.slice(span.start,span.end)!==span.text)return null;
+    const newEnd=patch.start+patch.replacement.length,delta=patch.end-newEnd;
+    let {start,end}=span;
+    if(end<=patch.start){}
+    else if(start>=newEnd){start+=delta;end+=delta;}
+    else if(start<=patch.start&&end>=newEnd)end+=delta;
+    else return null;
+    return start<end?{start,end,text:base.slice(start,end)}:null;
 }
 export class EditHistory {
     records=[];

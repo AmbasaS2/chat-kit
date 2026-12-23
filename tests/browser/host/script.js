@@ -15,5 +15,17 @@ export function render(){document.querySelector('#chat').innerHTML='';chat.forEa
 export function updateMessageBlock(i,m){const e=document.querySelector('[mesid="'+i+'"] .mes_text');e.textContent=m.extra?.display_text||m.mes;e.innerHTML=e.innerHTML.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');}
 export async function deleteMessage(i){chat.splice(i,1);render();await es.emit('MESSAGE_DELETED',chat.length);}
 export async function deleteSwipe(i,n){const m=chat[n];m.swipes.splice(i,1);if(i<m.swipe_id)m.swipe_id--;await es.emit('MESSAGE_SWIPE_DELETED',{messageId:n,swipeId:i,newSwipeId:m.swipe_id});}
+// Fixture-owned native display persistence, mirroring the integration contract.
+globalThis[Symbol.for('phrase-desk.chat-kit.v1')]={
+ prepareDisplay({message,source,display,nextDisplay}){
+    if(message.mes!==source||message.extra?.display_text!==display||!message.extra?.phraseDesk)return null;
+    const swipe=message.swipe_id;
+    return {commit(){
+        if(message.mes!==source||message.swipe_id!==swipe||message.extra.display_text!==display)throw Error('stale');
+        message.extra.phraseDesk={...message.extra.phraseDesk,correctedDisplay:nextDisplay};
+        message.extra.display_text=nextDisplay;
+    }};
+ }
+};
 window.fixtureChat=chat;window.fixtureRender=render;window.fixtureEmit=es.emit.bind(es);
 render();

@@ -101,29 +101,30 @@ try{
         await menu(0);assert.equal(await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).count(),0);
         await p.keyboard.press('Escape');
         await p.evaluate(()=>document.querySelector('.pd-selection-bubble')?.remove());
-        // Legacy/unmapped translated text opens manual source selection instead of failing.
-        await p.evaluate(()=>{
+        // Unmapped translations remain independently editable; the original is
+        // directly editable without another selection or another dialog.
+        const selectTranslation=async()=>{await p.evaluate(()=>{
             const sel=getSelection(),range=document.createRange();range.selectNodeContents(document.querySelector('[mesid="3"] .mes_text'));sel.removeAllRanges();sel.addRange(range);
             globalThis[Symbol.for('chat-kit.selection-ready.v1')](null);
-        });
-        await p.locator('.ck-pencil').click();await p.locator('.ck-original-picker').waitFor();
-        await centered();
-        const style=await p.locator('.ck-original-picker').evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
+        });await p.locator('.ck-pencil').click();};
+        await selectTranslation();
+        const original=p.locator('.ck-original-full');
+        await original.waitFor();await centered();
+        assert.equal(await original.evaluate(e=>e.readOnly),false);
+        const style=await original.evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
         assert.deepEqual(style,['pre-wrap','anywhere']);
-        await p.locator('.ck-original-picker').evaluate(e=>e.setSelectionRange(0,15));
-        await p.getByRole('button',{name:'선택 구간 수정',exact:true}).click();await centered();
-        assert.equal(await p.locator('.ck-editor textarea').first().inputValue(),'The stars rose.');
-        await p.locator('.ck-editor textarea').first().fill('The sun rose.');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
-        // A translation can be corrected without alignment and without changing the original.
-        await p.evaluate(()=>{const body=document.querySelector('[mesid="3"] .mes_text');const r=document.createRange();r.selectNodeContents(body);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);globalThis[Symbol.for('chat-kit.selection-ready.v1')](null);});
-        await p.locator('.ck-pencil').click();
+        await original.fill('The sun rose. The long night was quiet.');
+        await p.getByRole('button',{name:'원문 저장',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
+        await selectTranslation();
         await p.getByRole('button',{name:'번역문 저장',exact:true}).waitFor();
-        const picker=p.locator('.ck-original-picker');assert.equal(await picker.evaluate(e=>getComputedStyle(e).opacity),'1');
         await p.locator('.ck-editor textarea').first().fill('해가 떠올랐다. 긴 밤은 조용했다.');
         await p.getByRole('button',{name:'번역문 저장',exact:true}).click();
         await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('해가'));
         assert.equal(await p.evaluate(()=>fixtureChat[3].mes),'The sun rose. The long night was quiet.');
-        assert.equal(await p.evaluate(()=>fixtureChat[3].extra.display_text),'별이 떠올랐다. 긴 밤은 조용했다.');
+        assert.equal(await p.evaluate(()=>fixtureChat[3].extra.display_text),'해가 떠올랐다. 긴 밤은 조용했다.');
+        assert.equal(await p.evaluate(()=>fixtureChat[3].extra.phraseDesk.correctedDisplay),'해가 떠올랐다. 긴 밤은 조용했다.');
+        assert.equal(await p.evaluate(()=>Object.hasOwn(fixtureChat[3].extra,'chatKitTranslationEdits')),false);
         await p.evaluate(async()=>{fixtureRender();await fixtureEmit('MESSAGE_UPDATED',3);});
         await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('해가'));
         await menu(3);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- Improve verified selection mapping and direct original editing when alignment is unavailable.
+- Save translation corrections to the native translation cache and retain session-only undo.
+
 ## 1.0.2
 
 - Improve selection mapping and independent translation corrections.

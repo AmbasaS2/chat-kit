@@ -39,7 +39,7 @@
 .ck-label-text { display:block; font-size:11px; opacity:.78; }
 .ck-text,.ck-reference { display:block; width:100%; min-width:0; max-width:100%; white-space:pre-wrap!important; overflow-wrap:anywhere!important; word-break:normal!important; font-size:13px!important; line-height:1.55!important; letter-spacing:normal; margin:0; }
 .ck-text { resize:vertical; min-height:66px; max-height:35dvh; overflow:auto; padding:6px!important; }
-.ck-original-picker { min-height:116px; }
+.ck-original-full { min-height:116px; }
 .ck-editor .ck-text:read-only { opacity:1!important; color:var(--ck-ink)!important; background:var(--ck-bg)!important; -webkit-text-fill-color:var(--ck-ink)!important; cursor:text; }
 .ck-editor .ck-text:read-only::selection { background:Highlight; color:HighlightText; }
 .ck-reference { padding:6px 8px; border:1px solid var(--ck-line); border-radius:7px; }
