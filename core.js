@@ -1,13 +1,14 @@
 /** Pure helpers. Never inspect a different message or a different swipe. */
 export const DEFAULTS = Object.freeze({
     contextMenu: true, longPress: true, selectionEdit: true,
-    menu: {swipes:true, hide:true, jump:true, alias:true, reload:true, remove:true, truncate:true},
+    menu: {swipes:true, hide:true, jump:true, alias:true, connection:true, reload:true, remove:true, truncate:true},
     aliasSource: '', aliasReplacement: 'user', aliasAuto: true,
-    profileVariable: '', sampling: [],
+    sampling: [],
 });
 export function settingsWithDefaults(saved = {}) {
-    return {...DEFAULTS, ...saved, menu:{...DEFAULTS.menu, ...saved.menu},
-        sampling: Array.isArray(saved.sampling) ? saved.sampling : []};
+    const {profileVariable: _removed, menu: _oldMenu, ...rest} = saved || {};
+    return {...DEFAULTS, ...rest, menu:{...DEFAULTS.menu},
+        sampling: Array.isArray(rest.sampling) ? rest.sampling : []};
 }
 export function hashText(value = '') {
     let h = 2166136261;
@@ -35,40 +36,68 @@ export function current(scope, target, {range=false}={}) {
         sourceOf(target.msg)===target.source && target.msg.extra?.display_text===target.display &&
         (!range || (scope.chat.length===target.length && scope.chat.at(-1)===target.last));
 }
-export function exactSpan(source, selection) {
-    const text=String(selection??'').trim();
-    if (!text) return null;
-    const start=source.indexOf(text);
-    if (start<0 || source.indexOf(text,start+1)>=0) return null;
-    return {start,end:start+text.length,text:source.slice(start,start+text.length)};
-}
-// Markup-aware fallback for a single, unique span. Never guess among duplicates.
+// Map visible text to raw offsets, keeping markup out of replacement boundaries.
+// Normalize browser smart punctuation, entities, whitespace and line breaks.
 function readableIndex(source) {
-    const out=[], map=[]; let i=0;
-    while (i<source.length) {
+    const out=[], map=[], ends=[];
+    const push=(value,start,end)=>{
+        for(const c of value) {
+            if(/[\u200B-\u200D\uFEFF]/u.test(c))continue;
+            const n=c.replace(/[“”„‟]/g,'"').replace(/[‘’‚‛]/g,"'").replace(/…/g,'...').replace(/\s/g,' ');
+            for(let j=0;j<n.length;j++){
+                if(n[j]===' '&&(!out.length||out.at(-1)===' ')){if(out.at(-1)===' ')ends[ends.length-1]=end;continue;}
+                out.push(n[j]);map.push(start);ends.push(end);
+            }
+        }
+    };
+    const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',hellip:'…'};
+    for(let i=0;i<source.length;){
         const tag=source.slice(i).match(/^<\/?[A-Za-z][^>]*>/);
-        if (tag) { i+=tag[0].length; continue; }
-        const md=source.slice(i).match(/^(?:\*{1,3}|_{1,3}|~~|\x60{1,3})/);
-        if(md) { i+=md[0].length; continue; }
-        const char=source[i];
-        if (/\s/.test(char)) {
-            if (out.length && out.at(-1)!==' ') {out.push(' ');map.push(i);}
-        } else {out.push(char);map.push(i);}
-        i++;
+        if(tag){if(/^<\/?(?:br|p|div|li|blockquote|hr)\b/i.test(tag[0]))push(' ',i,i+tag[0].length);i+=tag[0].length;continue;}
+        const entity=source.slice(i).match(/^&(#x[0-9a-f]+|#\d+|[a-z]+);/i);
+        if(entity){const key=entity[1].toLowerCase();let val=entities[key];if(key.startsWith('#')){const n=key.startsWith('#x')?parseInt(key.slice(2),16):Number(key.slice(1));if(n>0&&n<=0x10ffff)val=String.fromCodePoint(n);}if(val!==undefined){push(val,i,i+entity[0].length);i+=entity[0].length;continue;}}
+        const md=source.slice(i).match(/^(?:\*{1,3}|(?<!\w)_{1,3}|~~|\x60{1,3})/);
+        if(md){i+=md[0].length;continue;}
+        const next=String.fromCodePoint(source.codePointAt(i));push(next,i,i+next.length);i+=next.length;
     }
-    return {text:out.join(''),map};
+    return {text:out.join(''),map,ends};
 }
-export function originalSpan(source, selection) {
-    const exact=exactSpan(source,selection);
-    if(exact) return exact;
-    const needle=String(selection).replace(/\s+/g,' ').trim();
-    if(!needle) return null;
-    const {text,map}=readableIndex(source), start=text.indexOf(needle);
-    if(start<0 || text.indexOf(needle,start+1)>=0) return null;
-    const a=map[start], b=map[start+needle.length-1]+1;
+const readable=value=>readableIndex(String(value??'')).text.trim();
+function allMatches(hay,needle){
+    const found=[];if(!needle)return found;
+    for(let i=hay.indexOf(needle);i>=0;i=hay.indexOf(needle,i+1))found.push(i);
+    return found;
+}
+function contextScore(hay,start,length,context){
+    if(!context)return 0;
+    const before=readable(context.before),after=readable(context.after),left=hay.slice(0,start).trimEnd(),right=hay.slice(start+length).trimStart();
+    let l=0,r=0;
+    while(l<before.length&&l<left.length&&before.at(-1-l)===left.at(-1-l))l++;
+    while(r<after.length&&r<right.length&&after[r]===right[r])r++;
+    return l+r;
+}
+function chooseMatch(hay,needle,context){
+    const matches=allMatches(hay,needle);
+    if(matches.length===1)return matches[0];
+    if(!matches.length||!context)return -1;
+    const scored=matches.map(start=>({start,score:contextScore(hay,start,needle.length,context)})).sort((a,b)=>b.score-a.score);
+    return scored[0].score>=6&&scored[0].score>scored[1].score?scored[0].start:-1;
+}
+export function exactSpan(source,selection,context){
+    const text=String(selection??'').trim(),start=chooseMatch(source,text,context);
+    return start<0?null:{start,end:start+text.length,text:source.slice(start,start+text.length)};
+}
+export function originalSpan(source,selection,context){
+    const exact=exactSpan(source,selection,context);
+    if(exact)return exact;
+    const needle=readable(selection);
+    if(!needle)return null;
+    const {text,map,ends}=readableIndex(source),start=chooseMatch(text,needle,context);
+    if(start<0)return null;
+    let a=map[start],b=ends[start+needle.length-1];
     const part=source.slice(a,b);
-    // Never construct a range crossing a structural HTML tag, link, or code fence.
-    if (/<[^>]+>|\]\(|\x60/.test(part)) return null;
+    // Do not automatically select markup spanning structural HTML, links or code.
+    if(/<[^>]+>|\]\(|\x60/.test(part))return null;
     return {start:a,end:b,text:part};
 }
 function structure(text) {
@@ -82,62 +111,100 @@ export function replaceSpan(source, span, replacement) {
     return source.slice(0,span.start)+replacement+source.slice(span.end);
 }
 export function activeCanonical(msg) {
-    const extra=msg?.extra, root=extra?.phraseDesk, state=root?.variants?.[root.activeKey]||root;
-    if(!root || !state) return null;
+    const extra=msg?.extra,root=extra?.phraseDesk,raw=sourceOf(msg);
+    if(!root||raw===null)return null;
+    // Source-verified swipe takes priority over an outdated activeKey.
+    const normalized=raw.replace(/\r\n/g,'\n'),state=root.variants?.[hashText(normalized)]||root.variants?.[root.activeKey]||root;
     const mode=state.activeMode||root.activeMode||'';
     let language='';try{language=mode.includes(':lang:')?decodeURIComponent(mode.split(':lang:').at(-1)):'';}catch{return null;}
     let record=state.canonical;
-    if(language && record && String(record.targetLanguage||'ko')!==language) record=state.canonicals?.[language];
-    if(!record?.complete || !Array.isArray(record.units) || record.partial) return null;
-    const source=record.source ?? (record.pdSharedSource===true ? state.original : null);
-    if(typeof source!=='string' || hashText(source)!==record.sourceHash ||
-       (state.original && state.original!==source)) return null;
+    if(language&&String(record?.targetLanguage||'ko')!==language)record=state.canonicals?.[language];
+    if(!record||!Array.isArray(record.units)||!record.units.length||(!record.complete&&!record.partial))return null;
+    const source=record.source??(record.pdSharedSource===true?state.original:null);
+    if(typeof source!=='string'||hashText(source)!==record.sourceHash||(state.original&&state.original!==source))return null;
+    if(normalized!==source&&readable(normalized)!==readable(source))return null;
     let end=0;
-    for(const u of record.units) {
+    for(const u of record.units){
         if(!Number.isInteger(u.start)||!Number.isInteger(u.end)||u.start<end||u.end<=u.start||
-            source.slice(u.start,u.end)!==u.sourceText||typeof u.ko!=='string') return null;
+            source.slice(u.start,u.end)!==u.sourceText||typeof u.ko!=='string')return null;
         end=u.end;
     }
     return {root,state,record,source,mode,language};
 }
-function containsReadable(haystack, needle) {
-    const h=readableIndex(haystack).text, n=String(needle).replace(/\s+/g,' ').trim();
-    return n && h.includes(n);
+function rawSpan(raw,source,start,end){
+    if(raw===source)return {start,end,text:raw.slice(start,end)};
+    const before=source.slice(Math.max(0,start-100),start),after=source.slice(end,end+100);
+    return originalSpan(raw,source.slice(start,end),{before,after});
 }
-function renderRange(source,units,start,end) {
-    let cursor=start, out='';
-    for(const u of units) {
-        if(u.end<=start || u.start>=end) continue;
-        if(u.start<cursor || u.end>end) return null;
-        out+=source.slice(cursor,u.start)+u.ko; cursor=u.end;
+function translationProjection(source,units){
+    let text='',cursor=0;const ranges=[];
+    for(let index=0;index<units.length;index++){
+        const u=units[index];
+        text+=source.slice(cursor,u.start);
+        const start=text.length;
+        text+=u.ko;
+        ranges.push({index,start,end:text.length});
+        cursor=u.end;
     }
-    return out+source.slice(cursor,end);
+    return {text:text+source.slice(cursor),ranges};
 }
-export function translationSpan(msg, selection) {
-    const data=activeCanonical(msg), raw=sourceOf(msg);
-    if(!data || raw===null) return null;
-    const {source,record}=data;
-    if(raw.replace(/\r\n/g,'\n')!==source)return null;
-    // Prefer the smallest exact canonical unit, then the corresponding sentence.
-    const units=record.units.map((u,index)=>({start:u.start,end:u.end,translation:u.ko,unitIndex:index}));
-    const groups=(record.groups?.sentence||[]).map(g=>({start:g.start,end:g.end,translation:renderRange(source,record.units,g.start,g.end),unitIndex:null}));
-    const search=candidates=>candidates.filter(c=>typeof c.translation==='string'&&containsReadable(c.translation,selection));
-    let hits=search(units);
-    if(hits.length>1) return null;
-    if(!hits.length) hits=search(groups);
-    if(hits.length!==1) return null;
-    const hit=hits[0], sourceText=source.slice(hit.start,hit.end);
-    const span=raw===source ? {start:hit.start,end:hit.end,text:sourceText} : exactSpan(raw,sourceText);
-    if(!span) return null;
-    return {...span, translation:hit.translation, unitIndex:hit.unitIndex, canonical:data};
+export function translationSpan(msg,selection,context){
+    const data=activeCanonical(msg),raw=sourceOf(msg);
+    if(!data||raw===null)return null;
+    const {source,record}=data,needle=readable(selection);
+    if(!needle)return null;
+    // A complete projection has known positions across adjacent translation units.
+    // Recover a multi-unit span only when it is uniquely located in that projection.
+    let projection=translationProjection(source,record.units);
+    if(record.partial===true){
+        const fallback=record.fallbackKorean??(record.pdSharedFallback===true?record.plainKorean:'');
+        if(typeof fallback==='string'&&fallback){
+            const ranges=[];
+            for(const anchor of record.fallbackAnchors||[]){
+                const index=record.units.findIndex(u=>String(u.id)===String(anchor.id));
+                if(index>=0&&Number.isInteger(anchor.start)&&Number.isInteger(anchor.end)&&anchor.start>=0&&anchor.end<=fallback.length&&fallback.slice(anchor.start,anchor.end)===record.units[index].ko)
+                    ranges.push({index,start:anchor.start,end:anchor.end});
+            }
+            projection={text:fallback,ranges};
+        }else if(!record.complete)return null;
+    }
+    const visible=readableIndex(projection.text);
+    const match=chooseMatch(visible.text,needle,context);
+    if(match>=0){
+        const from=visible.map[match],to=visible.ends[match+needle.length-1];
+        const covered=projection.ranges.filter(r=>r.start<to&&r.end>from);
+        if(covered.length && (record.complete&&!record.partial || covered.length===1 && from>=covered[0].start&&to<=covered[0].end)){
+            const first=covered[0],last=covered.at(-1),a=record.units[first.index],b=record.units[last.index];
+            // Preserve any source punctuation/markup outside the recovered units.
+            if(from>=first.start&&to<=last.end){
+                const span=rawSpan(raw,source,a.start,b.end);
+                if(span)return {...span,translation:projection.text.slice(first.start,last.end),unitIndex:first.index===last.index&&record.complete&&!record.partial&&!a.info?first.index:null,canonical:data};
+            }
+        }
+    }
+    // Bilingual/separated display may differ from full projection. Prefer a single
+    // verified unit, never choose the first of several matching units.
+    if(record.partial&&allMatches(readable(projection.text),needle).length!==1)return null;
+    const hits=record.units.map((u,index)=>({u,index})).filter(({u})=>readable(u.ko).includes(needle));
+    if(hits.length===1){
+        const {u,index}=hits[0],span=rawSpan(raw,source,u.start,u.end);
+        if(span)return {...span,translation:u.ko,unitIndex:record.complete&&!record.partial&&!u.info?index:null,canonical:data};
+    }
+    return null;
 }
-export function selectionEdit(msg, selection) {
+export function selectionEdit(msg,selection,context){
     const raw=sourceOf(msg);
-    if(raw===null) return null;
-    const direct=originalSpan(raw,selection);
-    if(direct) return direct;
-    // A selected translation is not the source. Use only verified alignment.
-    return translationSpan(msg,selection);
+    if(raw===null)return null;
+    const direct=originalSpan(raw,selection,context);
+    // When an aligned translated span is available and direct matching is not
+    // possible, expand to the corresponding source unit(s), not the entire msg.
+    if(direct)return direct;
+    return translationSpan(msg,selection,context);
+}
+export function manualSpan(source,start,end){
+    if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>source.length||start>=end)return null;
+    const text=source.slice(start,end);
+    return text.trim()?{start,end,text}:null;
 }
 export function swipeDeletionOrder(count, keep) {
     if(!Number.isSafeInteger(count)||!Number.isSafeInteger(keep)||count<2||keep<0||keep>=count) return [];
@@ -147,7 +214,7 @@ export function menuActions(settings, msg, count, index) {
     const result=[];
     if(settings.menu.swipes && Array.isArray(msg?.swipes) && msg.swipes.length>1) result.push('swipes');
     if(settings.menu.hide && !(msg?.is_system&&!msg?.is_user&&msg?.extra?.type&&msg.extra.type!=='narrator'))result.push('hide');
-    for(const key of ['jump','alias','reload','remove']) if(settings.menu[key]) result.push(key);
+    for(const key of ['jump','alias','connection','reload','remove']) if(settings.menu[key]) result.push(key);
     if(settings.menu.truncate && count>index+1) result.push('truncate');
     return result;
 }

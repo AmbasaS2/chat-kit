@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue} from '../core.js';
+import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -38,9 +38,12 @@ test('only noncurrent swipes removed in descending order',()=>{
     assert.deepEqual(swipeDeletionOrder(5,2),[4,3,1,0]);
     assert.deepEqual(swipeDeletionOrder(1,0),[]);assert.deepEqual(swipeDeletionOrder(3,8),[]);
 });
-test('feature flags and aliases have independent state',()=>{
-    const s=settingsWithDefaults({menu:{alias:false}});
-    assert(!menuActions(s,{swipes:['a','b']},2,0).includes('alias'));
+test('old menu switches migrate to visible context actions; no Quick Reply variable',()=>{
+    const s=settingsWithDefaults({menu:{alias:false},profileVariable:'private-example',selectionEdit:false});
+    assert(menuActions(s,{swipes:['a','b']},2,0).includes('alias'));
+    assert(menuActions(s,{swipes:['a','b']},2,0).includes('connection'));
+    assert.equal(s.selectionEdit,false);
+    assert(!Object.hasOwn(s,'profileVariable'));
     assert(menuActions(s,{swipes:['a','b']},2,0).includes('swipes'));
     assert(!menuActions(s,{swipes:['a']},1,0).includes('truncate'));
     assert.equal(maskText('ALEX Alex Alex','Alex','user'),'ALEX user user');
@@ -61,4 +64,29 @@ test('preset modification preserves connection model',async()=>{
     let model='Model A',preset='Preset A';
     const run=async c=>{if(c==='/model')return model;if(c==='/preset')return preset;if(c.startsWith('/preset ')){preset='Preset B';model='Model X';}if(c.startsWith('/model quiet=true'))model='Model A';return '';};
     await applyPreset(run,'Preset B',{model:'Model A',preset:'Preset A'});assert.equal(model,'Model A');assert.equal(preset,'Preset B');
+});
+
+test('browser punctuation, entities and repeated original with context',()=>{
+    assert.equal(originalSpan('He said “hello” &amp; waved.','He said "hello" & waved.').text,'He said “hello” &amp; waved.');
+    const raw='A long first paragraph says go. A different second paragraph says go.';
+    const r=originalSpan(raw,'go',{before:'A different second paragraph says ',after:'.'});
+    assert.equal(r.start,raw.lastIndexOf('go'));
+});
+test('multi-unit translation and old incomplete caches always have a safe manual path',()=>{
+    const msg=fixture();
+    const multi=selectionEdit(msg,'열렸다. 방이 조용했다.');
+    assert.equal(multi.text,msg.mes);assert.equal(multi.unitIndex,null);
+    msg.extra.phraseDesk.variants.one.canonical.complete=false;
+    assert.equal(selectionEdit(msg,'방이 조용했다.'),null);
+    const manual=manualSpan(msg.mes,17,msg.mes.length);
+    assert.equal(replaceSpan(msg.mes,manual,'The room was warm.'),'The door opened. The room was warm.');
+    assert.equal(manualSpan(msg.mes,0,0),null);
+});
+test('verified partial translation anchors and smart quotes',()=>{
+    const msg=fixture(),rec=msg.extra.phraseDesk.variants.one.canonical;
+    rec.complete=false;rec.partial=true;rec.units=[{...rec.units[1],id:'b',ko:'“방이 조용했다.”'}];
+    rec.fallbackKorean='문이 열렸다. “방이 조용했다.”';
+    const start=rec.fallbackKorean.indexOf('“');rec.fallbackAnchors=[{id:'b',start,end:rec.fallbackKorean.length}];
+    const hit=selectionEdit(msg,'"방이 조용했다."');
+    assert.equal(hit.text,'The room was quiet.');assert.equal(hit.unitIndex,null);
 });

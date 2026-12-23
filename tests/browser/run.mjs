@@ -1,0 +1,79 @@
+import { chromium } from 'playwright';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,extname,sep} from 'node:path';
+import assert from 'node:assert/strict';
+
+const root=resolve('.'),host=resolve('tests/browser/host');
+const prefix='/scripts/extensions/third-party/chat-kit/';
+const server=createServer(async(req,res)=>{
+    try{
+        const url=new URL(req.url,'http://localhost').pathname;
+        const base=url.startsWith(prefix)?root:host;
+        const rel=url.startsWith(prefix)?url.slice(prefix.length):url==='/'?'index.html':url.slice(1);
+        const path=resolve(base,rel);
+        if(!path.startsWith(base+sep))throw Error('path');
+        res.setHeader('Content-Type',({'.js':'text/javascript','.html':'text/html','.css':'text/css'})[extname(path)]||'text/plain');
+        res.end(await readFile(path));
+    }catch{res.statusCode=404;res.end();}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({headless:true,...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{})});
+try{
+    for(const width of [1100,360]){
+        const p=await browser.newPage({viewport:{width,height:740},locale:'ko-KR',isMobile:width===360,hasTouch:width===360});
+        const errors=[];p.on('pageerror',e=>errors.push(e.message));
+        await p.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+        await p.locator('#ck-settings').waitFor();
+        assert.equal(await p.locator('#ck-settings input').count(),3);
+        assert.equal(await p.locator('#ck-settings .ck-guide').count(),0);
+        assert.equal(await p.locator('#nonQRFormItems').innerText(),'Composer');
+        const menu=async idx=>{await p.evaluate(()=>getSelection()?.removeAllRanges());await p.locator('[mesid="'+idx+'"] .name_text').click({button:'right'});await p.locator('.ck-menu').waitFor();};
+        const fit=async selector=>{const box=await p.locator(selector).boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);assert(box.y>=0&&box.y+box.height<=741);};
+        if(width===360){
+            const header=p.locator('[mesid="1"] .name_text');await header.dispatchEvent('pointerdown',{pointerType:'touch',pointerId:1,clientX:120,clientY:130});
+            await p.locator('.ck-menu').waitFor();await header.dispatchEvent('pointerup',{pointerType:'touch',pointerId:1});
+        }else await menu(1);
+        await fit('.ck-menu');
+        assert.equal(await p.locator('.ck-menu-item').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
+        await p.getByRole('button',{name:'스와이프 청소',exact:true}).click();await p.getByRole('button',{name:'스와이프 청소',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[1].swipes.length===1);
+        await menu(1);await p.getByRole('button',{name:'숨기기',exact:true}).click();await p.waitForFunction(()=>fixtureChat[1].is_system===true);
+        await menu(1);await p.getByRole('button',{name:'숨김 해제',exact:true}).click();await p.waitForFunction(()=>fixtureChat[1].is_system===false);
+        await menu(1);await p.getByRole('button',{name:'채팅 바로가기',exact:true}).click();await fit('.ck-menu');await p.getByRole('button',{name:'뒤로',exact:true}).click();
+        await p.getByRole('button',{name:'이름 가리기',exact:true}).click();await fit('.ck-dialog');await p.getByRole('button',{name:'적용',exact:true}).click();
+        assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'user');assert.equal(await p.evaluate(()=>fixtureChat[0].name),'Alex');
+        await menu(1);await p.getByRole('button',{name:/이름 가리기/}).click();await p.getByRole('button',{name:'해제',exact:true}).click();
+        assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'Alex');
+        await menu(1);await p.getByRole('button',{name:'연결 설정',exact:true}).click();await p.getByText('Model A',{exact:true}).waitFor();await fit('.ck-dialog');
+        await p.getByRole('button',{name:/프리셋.*Preset A/}).click();await p.getByText('Preset B',{exact:true}).click();await p.getByText('Preset B',{exact:true}).waitFor();
+        await p.getByRole('button',{name:'닫기',exact:true}).click();
+        // PD's synchronous hook must create the adjacent button in the same JS turn.
+        assert.equal(await p.evaluate(()=>{
+            const selection=getSelection(),range=document.createRange();range.selectNodeContents(document.querySelector('[mesid="0"] b'));selection.removeAllRanges();selection.addRange(range);
+            const pd=document.createElement('button');pd.className='pd-selection-bubble';pd.textContent='Aa';document.body.append(pd);
+            globalThis[Symbol.for('phrase-desk.selection-sync.v1')]=true;
+            globalThis[Symbol.for('chat-kit.selection-ready.v1')](pd);
+            return !!document.querySelector('.ck-paired-pencil');
+        }),true);
+        await p.locator('.ck-pencil').click();await p.locator('.ck-editor').waitFor();
+        assert.equal(await p.locator('.ck-editor textarea').inputValue(),'blue');
+        await p.locator('.ck-editor textarea').fill('silver');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
+        await p.evaluate(()=>document.querySelector('.pd-selection-bubble')?.remove());
+        // Legacy/unmapped translated text opens manual source selection instead of failing.
+        await p.evaluate(()=>{
+            const sel=getSelection(),range=document.createRange();range.selectNodeContents(document.querySelector('[mesid="3"] .mes_text'));sel.removeAllRanges();sel.addRange(range);
+            globalThis[Symbol.for('chat-kit.selection-ready.v1')](null);
+        });
+        await p.locator('.ck-pencil').click();await p.locator('.ck-original-picker').waitFor();
+        await fit('.ck-editor');
+        const style=await p.locator('.ck-original-picker').evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
+        assert.deepEqual(style,['pre-wrap','anywhere']);
+        await p.locator('.ck-original-picker').evaluate(e=>e.setSelectionRange(0,15));
+        await p.getByRole('button',{name:'선택 구간 수정',exact:true}).click();
+        assert.equal(await p.locator('.ck-editor textarea').first().inputValue(),'The stars rose.');
+        await p.locator('.ck-editor textarea').first().fill('The sun rose.');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
+        await menu(2);await p.getByRole('button',{name:'이 메시지만 삭제',exact:true}).click();await p.getByRole('button',{name:'삭제',exact:true}).click();await p.waitForFunction(()=>fixtureChat.length===3);
+        assert.deepEqual(errors,[]);await p.close();console.log(width+'px: compact contextual menu, touch, settings, connection, edit and synchronous companion passed');
+    }
+}finally{await browser.close();server.close();}

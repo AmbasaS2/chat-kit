@@ -1,0 +1,19 @@
+name: Chat Kit checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm run check
+      - run: npm install --no-save --no-package-lock playwright
+      - run: |
+          CHROME="$(command -v google-chrome || command -v chromium || true)"
+          if [ -n "$CHROME" ]; then export CHROME_BIN="$CHROME"; else npx playwright install chromium; fi
+          node tests/browser/run.mjs

@@ -1,7 +1,7 @@
 {
   "display_name": "Chat Kit",
   "name": "Chat Kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Contextual message tools, selection editing, display-only capture aliases and connection controls.",
   "author": "AmbasaS2",
   "homePage": "https://github.com/AmbasaS2/chat-kit",
