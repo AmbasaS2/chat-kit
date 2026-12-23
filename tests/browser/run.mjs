@@ -110,12 +110,28 @@ try{
         await menu(1);await p.getByRole('button',{name:'연결 설정',exact:true}).click();await p.getByText('Model A',{exact:true}).waitFor();await fit('.ck-dialog');
         await p.getByRole('button',{name:/프리셋.*Preset A/}).click();await p.getByRole('button',{name:'Preset B',exact:true}).click();await p.locator('.ck-dialog .ck-current').filter({hasText:'Preset B'}).waitFor();
         await p.getByRole('button',{name:'닫기',exact:true}).click();
-        // PD's synchronous hook must create the adjacent button in the same JS turn.
+        // A coordinated selection has no independent fallback timer. Its paired
+        // controls are cleared in the same turn even while the range remains.
+        await p.evaluate(()=>{
+            const key=Symbol.for('chat-kit.selection-ready.v1');
+            globalThis[Symbol.for('phrase-desk.selection-sync.v1')]={dismiss(){document.querySelector('.pd-selection-bubble')?.remove();globalThis[key](null,'dismiss');}};
+            window.fixtureSelect=()=>{const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('[mesid="0"] b'));s.removeAllRanges();s.addRange(r);};
+            window.fixtureReady=()=>{let pd=document.querySelector('.pd-selection-bubble');if(!pd){pd=document.createElement('button');pd.className='pd-selection-bubble';pd.textContent='Aa';document.body.append(pd);}globalThis[key](pd,'ready');};
+            fixtureSelect();
+        });
+        await p.waitForTimeout(480);assert.equal(await p.locator('.ck-pencil').count(),0);
+        const pair=()=>p.evaluate(()=>[!!document.querySelector('.pd-selection-bubble'),!!document.querySelector('.ck-pencil')]);
+        await p.evaluate(()=>fixtureReady());assert.deepEqual(await pair(),[true,true]);
+        await p.locator('.pd-selection-bubble').dispatchEvent('pointerdown',{pointerType:'mouse',button:0});assert.deepEqual(await pair(),[true,true]);
+        assert.deepEqual(await p.evaluate(()=>{window.dispatchEvent(new Event('scroll'));return [!!document.querySelector('.pd-selection-bubble'),!!document.querySelector('.ck-pencil')];}),[false,false]);
+        await p.waitForTimeout(480);assert.deepEqual(await pair(),[false,false]);
+        await p.evaluate(()=>fixtureReady());assert.deepEqual(await pair(),[true,true]);
+        await p.evaluate(()=>globalThis[Symbol.for('phrase-desk.selection-sync.v1')].dismiss());assert.deepEqual(await pair(),[false,false]);
+        await p.evaluate(()=>fixtureReady());assert.deepEqual(await pair(),[true,true]);
+        await p.keyboard.press('Escape');assert.deepEqual(await pair(),[false,false]);
+        // The synchronous hook must create the adjacent button in the same JS turn.
         assert.equal(await p.evaluate(()=>{
-            const selection=getSelection(),range=document.createRange();range.selectNodeContents(document.querySelector('[mesid="0"] b'));selection.removeAllRanges();selection.addRange(range);
-            const pd=document.createElement('button');pd.className='pd-selection-bubble';pd.textContent='Aa';document.body.append(pd);
-            globalThis[Symbol.for('phrase-desk.selection-sync.v1')]=true;
-            globalThis[Symbol.for('chat-kit.selection-ready.v1')](pd);
+            fixtureSelect();fixtureReady();
             return !!document.querySelector('.ck-paired-pencil');
         }),true);
         const pdButton=p.locator('.pd-selection-bubble'),pen=p.locator('.ck-pencil');
@@ -128,6 +144,7 @@ try{
         const baseStyle=await styleOf(pen);await pen.hover();assert.deepEqual(await styleOf(pen),baseStyle);
         assert.equal(await pen.evaluate(e=>getComputedStyle(e).opacity),'1');
         await pen.click();await p.locator('.ck-editor').waitFor();await centered();
+        assert.deepEqual(await pair(),[false,false]);
         assert.equal(await p.locator('.ck-editor textarea').inputValue(),'blue');
         const fieldAppearance=async()=>{
             const fields=p.locator('.ck-editor textarea');

@@ -37,7 +37,12 @@ function mounted(index){return document.querySelector('#chat .mes[mesid="'+index
 function targetFor(mes){const n=Number(mes?.getAttribute('mesid'));return Number.isInteger(n)&&n>=0?snapshot(scope(),n):null;}
 function removePopup(){popup?.remove();popup=null;popupAnchor=null;}
 function removePencil(){pencil?.remove();pencil=null;selectionJob=null;pairedBubble?.classList.remove('ck-paired','ck-paired-right');pairedBubble=null;}
-function clearSelection(){clearTimeout(selectionTimer);selectionTimer=null;removePencil();}
+function coordinatedSelection(){const sync=globalThis[PD_SYNC];return typeof sync?.dismiss==='function'?sync:null;}
+function clearLocalSelection(){clearTimeout(selectionTimer);selectionTimer=null;removePencil();}
+function clearSelection(){
+    if(settings.selectionEdit)try{coordinatedSelection()?.dismiss();}catch{}
+    clearLocalSelection();
+}
 function closeAll(){removePopup();clearSelection();}
 function viewport(){const v=window.visualViewport;return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight};}
 function place(el,x,y){
@@ -292,7 +297,7 @@ function onContext(e){
 function cancelHold(){clearTimeout(holdTimer);hold=null;}
 function onDown(e){
     scrollEpoch++;
-    if(e.target.closest?.('.pd-selection-bubble'))clearSelection();
+    if(e.target.closest?.('.pd-selection-bubble')&&!coordinatedSelection())clearSelection();
     if(rewriteTask&&e.target.closest?.('.ck-rewrite-status'))return;
     if(popup&&!popup.contains(e.target))removePopup();
     if(e.pointerType!=='touch'||!settings.longPress||!settings.contextMenu||ignored(e.target)||e.target.closest('.mes_text'))return;
@@ -302,6 +307,7 @@ function onDown(e){
 }
 function selectionInfo(){
     if(!settings.selectionEdit||aliasOn||blocked()||popup)return null;
+    if(coordinatedSelection()&&document.activeElement?.matches('textarea,input,select'))return null;
     const s=getSelection();if(!s||s.isCollapsed||!s.rangeCount)return null;
     const range=s.getRangeAt(0),element=n=>n.nodeType===1?n:n.parentElement,start=element(range.startContainer),end=element(range.endContainer);
     const a=start?.closest('.mes_text'),b=end?.closest('.mes_text');
@@ -316,6 +322,9 @@ function sameRange(a,b){
     return !!a&&!!b&&a.startContainer===b.startContainer&&a.endContainer===b.endContainer&&a.startOffset===b.startOffset&&a.endOffset===b.endOffset;
 }
 function scheduleSelection(){
+    // With a coordinator the host selection event owns the single debounce,
+    // including dismissal. Keep the independent path for standalone/older hosts.
+    if(coordinatedSelection())return;
     if(!settings.selectionEdit||popup||document.querySelector('.pd-menu,.pd-dialog,.pd-modal-backdrop')){clearSelection();return;}
     clearTimeout(selectionTimer);
     if(!activeSelection()){removePencil();return;}
@@ -325,7 +334,7 @@ function scheduleSelection(){
     const delay=globalThis[PD_SYNC]?420:globalThis[BRIDGE]?340:110;
     const live=getSelection();
     if(pencil&&selectionJob&&live?.rangeCount&&sameRange(selectionJob.range,live.getRangeAt(0))&&(!pairedBubble||pairedBubble.isConnected))return;
-    selectionTimer=setTimeout(()=>showPencil(),delay);
+    selectionTimer=setTimeout(()=>{selectionTimer=null;if(!coordinatedSelection())showPencil();},delay);
 }
 function showPencil(pdOverride){
     const job=selectionInfo();
@@ -334,7 +343,7 @@ function showPencil(pdOverride){
     if(pairedBubble&&pairedBubble!==pd){pairedBubble.classList.remove('ck-paired','ck-paired-right');pairedBubble=null;}
     if(!pencil){
         pencil=button('',()=>{
-            const saved=selectionJob;removePencil();
+            const saved=selectionJob;clearSelection();
             if(saved)resolveEditJob(saved);
         },'ck-pencil');
         pencil.append(icon('pencil'));pencil.title=tr('Edit selected text','문장 수정');pencil.setAttribute('aria-label',pencil.title);
@@ -370,11 +379,12 @@ function showPencil(pdOverride){
     }
     place(pencil,job.rect.right-pencil.offsetWidth,job.rect.bottom+6);
 }
-function onPhraseSelectionReady(pd){
+function onPhraseSelectionReady(pd,state='ready'){
     clearTimeout(selectionTimer);selectionTimer=null;
-    if(!settings.selectionEdit||popup){removePencil();return;}
+    if(state==='dismiss'||!settings.selectionEdit||popup||document.querySelector('.pd-menu,.pd-dialog,.pd-modal-backdrop')){removePencil();return;}
     showPencil(pd||null);
 }
+onPhraseSelectionReady.supportsLifecycle=true;
 // Read the visible text once, at the point where editing is requested.
 function visibleParts(body,range=null){
     let before='',selected='',after='';
@@ -929,7 +939,7 @@ function mountSettings(){
         const key=e.target.dataset?.ckSetting,v=e.target.checked;
         if(key==='contextMenu'){settings.contextMenu=v;closeAll();}
         else if(key==='longPress'){settings.longPress=v;cancelHold();}
-        else if(key==='selectionEdit'){settings.selectionEdit=v;clearSelection();if(!v)discardRewrite();}
+        else if(key==='selectionEdit'){settings.selectionEdit=v;clearLocalSelection();if(!v)discardRewrite();}
         else if(Object.hasOwn(settings.chatInfo,key)){settings.chatInfo[key]=v;removePopup();}
         else return;
         saveSettings();
@@ -964,6 +974,6 @@ function boot(){
     bindHost('MESSAGE_DELETED',()=>{closeAll();history.prune(ctx().chat);clearOverlayQueue();queueMountedOverlays();if(aliasOn)for(const text of masking.keys())if(!text.isConnected)masking.delete(text);});
     queueMountedOverlays();
     globalThis[CK_SYNC]=onPhraseSelectionReady;
-    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();closeAll();cancelHold();restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
+    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();removePopup();clearLocalSelection();cancelHold();restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
