@@ -5,4 +5,4 @@
 - Keep the composer unchanged. Use delegated events and host lifecycle events; do not add continuous observers or polling.
 - Validate targets and swipe identity before mutations. Keep formatting and use native delete/save APIs. Treat unverifiable translation alignment as unavailable.
 - Test changes using `npm run check`; also exercise desktop and narrow mobile layouts. Review all outgoing changes and commit messages before publication.
-- Maintain manifest/package versions and bilingual documentation together.
+- Keep manifest and package versions consistent. Do not publish a user guide or interactive demo unless requested.

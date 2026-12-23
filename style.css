@@ -84,14 +84,3 @@
     .ck-compact-panel { padding:8px; }
     .ck-text { max-height:32dvh; }
 }
-.ck-guide { display:grid; gap:9px; min-width:0; }
-.ck-guide-nav,.ck-guide-actions { display:flex; flex-wrap:wrap; gap:4px; }
-.ck-guide-nav { border-bottom:1px solid var(--SmartThemeBorderColor,#8885); padding-bottom:7px; }
-.ck-guide-button { appearance:none; border:1px solid var(--SmartThemeBorderColor,#8885); color:inherit; background:transparent; border-radius:6px; padding:6px 9px; font:inherit; cursor:pointer; text-align:left; }
-.ck-guide-button[aria-pressed=true],.ck-guide-selected { background:var(--SmartThemeQuoteColor,#8882); color:inherit; }
-.ck-guide-body { display:grid; gap:8px; }
-.ck-guide-body p { margin:0; }
-.ck-guide-example { display:grid; gap:4px; white-space:pre-line; padding:9px; border:1px solid var(--SmartThemeBorderColor,#8885); border-radius:7px; overflow-wrap:anywhere; }
-.ck-guide-label { display:grid; gap:4px; }
-.ck-guide-input { width:100%; box-sizing:border-box; font:inherit; color:inherit; border:1px solid var(--SmartThemeBorderColor,#8885); border-radius:5px; background:transparent; padding:6px; }
-.ck-guide-note,.ck-guide-status { opacity:.7;font-size:.85em; }
