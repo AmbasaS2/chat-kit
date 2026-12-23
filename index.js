@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,manualSpan,originalSpan,activeCanonical,readableText,displayPatch,displayKey,applyDisplayPatch,EditHistory} from './core.js';
+import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,manualSpan,originalSpan,activeCanonical,readableText,displayPatch,displayKey,applyDisplayPatch,EditHistory,visibilityRuns} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -173,6 +173,39 @@ function aliasMenu(target,x,y){
         saveSettings();applyAliasState(true);removePopup();
     }));el.append(actions);place(el,x,y);
 }
+async function changeVisibility(target,start,end,unhide,refs){
+    await withTarget(target,async()=>{
+        if(!refs.every((msg,i)=>target.chat[start+i]===msg))throw Error('Range changed');
+        const {runs,count}=visibilityRuns(target.chat,start,end,unhide);
+        if(!count)return;
+        for(const [a,b] of runs){
+            if(scope().chat!==target.chat||scope().chatId!==target.chatId||generation()||!refs.every((msg,i)=>target.chat[start+i]===msg))throw Error('Range changed');
+            await hideChatMessageRange(a,b,unhide);
+        }
+        notify(unhide?tr('Unhid '+count+' message(s).','메시지 '+count+'개의 숨김을 해제했습니다.'):tr('Hid '+count+' message(s).','메시지 '+count+'개를 숨겼습니다.'),'success');
+    },{range:true});
+}
+function visibilityMenu(target,x,y){
+    if(!current(scope(),target,{range:true}))return removePopup();
+    const el=makePopup();panelHeader(el,tr('Hide / unhide range','범위 숨기기 / 해제'),()=>openMenu(target,x,y));
+    const ranges=[
+        [0,target.index,tr('First through here','처음부터 여기까지')],
+        [target.index,target.length-1,tr('Here through latest','여기부터 최신까지')],
+    ];
+    let added=0;
+    for(const [start,end,label] of ranges){
+        if(end<=start)continue;
+        const refs=target.chat.slice(start,end+1);
+        if(added)el.append(separator());
+        for(const unhide of [false,true]){
+            const {count}=visibilityRuns(target.chat,start,end,unhide);
+            const text=label+(unhide?tr(' unhide',' 숨김 해제'):tr(' hide',' 숨기기'));
+            el.append(menuItem(text,unhide?'eye':'eye-slash',()=>{removePopup();return changeVisibility(target,start,end,unhide,refs);},{disabled:!count||blocked(),tail:String(count)}));
+        }
+        added++;
+    }
+    place(el,x,y);
+}
 function openMenu(target,x,y){
     if(!settings.contextMenu||!target)return;
     clearSelection();
@@ -183,17 +216,17 @@ function openMenu(target,x,y){
     if(undoRecord(target))el.append(menuItem(tr('Undo edit','문장 수정 되돌리기'),'rotate-left',dismiss(()=>undoEdit(target)),{disabled:mutationDisabled}));
     el.append(menuItem(tr('Copy original','원문 복사'),'copy',dismiss(()=>copyOriginal(target))));
     if(actions.includes('swipes'))el.append(menuItem(tr('Clean swipes','스와이프 청소'),'eraser',dismiss(()=>askSwipes(target)),{disabled:mutationDisabled}));
-    if(actions.includes('hide')){
-        const hidden=!!target.msg.is_system;
-        el.append(menuItem(hidden?tr('Unhide','숨김 해제'):tr('Hide','숨기기'),hidden?'eye':'eye-slash',dismiss(()=>withTarget(target,async()=>{
-            if(!!target.msg.is_system!==hidden)throw new Error('Visibility changed');
-            await hideChatMessageRange(target.index,target.index,hidden);
-        })),{disabled:mutationDisabled}));
-    }
     if(actions.includes('jump'))el.append(menuItem(tr('Jump to chat position','채팅 바로가기'),'arrows-up-down',()=>jumpMenu(target,x,y),{submenu:true}));
     if(actions.includes('alias'))el.append(menuItem(tr('Capture alias','이름 가리기'),'eye-slash',()=>aliasMenu(target,x,y),{tail:aliasOn?tr('On','사용 중'):'',submenu:true}));
     if(actions.includes('connection'))el.append(menuItem(tr('Connection settings','연결 설정'),'plug',()=>connectionMenu(target,x,y),{submenu:true}));
     if(actions.includes('reload'))el.append(menuItem(tr('Refresh','새로고침'),'rotate',dismiss(()=>confirmAction(tr('Refresh this page?','페이지를 새로고침하시겠습니까?'),()=>location.reload(),tr('Refresh','새로고침')))));
+    if(actions.includes('hide')){
+        if(el.childElementCount)el.append(separator());
+        const hidden=!!target.msg.is_system;
+        el.append(menuItem(hidden?tr('Unhide this message','이 메시지만 숨김 해제'):tr('Hide this message','이 메시지만 숨기기'),hidden?'eye':'eye-slash',
+            dismiss(()=>changeVisibility(target,target.index,target.index,hidden,[target.msg])),{disabled:mutationDisabled}));
+        if(target.length>1)el.append(menuItem(tr('Hide / unhide range','범위 숨기기 / 해제'),'eye-slash',()=>visibilityMenu(target,x,y),{disabled:mutationDisabled,submenu:true}));
+    }
     if((actions.includes('remove')||actions.includes('truncate'))&&el.childElementCount)el.append(separator());
     if(actions.includes('remove'))el.append(menuItem(tr('Delete this message','이 메시지만 삭제'),'trash-can',dismiss(()=>askDelete(target,false)),{danger:true,disabled:mutationDisabled}));
     if(actions.includes('truncate'))el.append(menuItem(tr('Delete through latest','최신까지 삭제'),'scissors',dismiss(()=>askDelete(target,true)),{danger:true,disabled:mutationDisabled}));

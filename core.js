@@ -277,10 +277,24 @@ export function swipeDeletionOrder(count, keep) {
     if(!Number.isSafeInteger(count)||!Number.isSafeInteger(keep)||count<2||keep<0||keep>=count) return [];
     return Array.from({length:count},(_,i)=>count-1-i).filter(i=>i!==keep);
 }
+export function canChangeVisibility(msg) {
+    return !!msg&&!(msg.is_system&&!msg.is_user&&msg.extra?.type&&msg.extra.type!=='narrator');
+}
+export function visibilityRuns(chat,start,end,unhide){
+    const runs=[];let count=0;
+    if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>=chat.length)return {runs,count};
+    for(let i=start;i<=end;i++){
+        const msg=chat[i];
+        if(!canChangeVisibility(msg)||!!msg.is_system===!unhide)continue;
+        const last=runs.at(-1);if(last&&last[1]===i-1)last[1]=i;else runs.push([i,i]);
+        count++;
+    }
+    return {runs,count};
+}
 export function menuActions(settings, msg, count, index) {
     const result=[];
     if(settings.menu.swipes && Array.isArray(msg?.swipes) && msg.swipes.length>1) result.push('swipes');
-    if(settings.menu.hide && !(msg?.is_system&&!msg?.is_user&&msg?.extra?.type&&msg.extra.type!=='narrator'))result.push('hide');
+    if(settings.menu.hide && canChangeVisibility(msg))result.push('hide');
     for(const key of ['jump','alias','connection','reload','remove']) if(settings.menu[key]) result.push(key);
     if(settings.menu.truncate && count>index+1) result.push('truncate');
     return result;

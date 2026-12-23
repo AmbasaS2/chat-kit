@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,EditHistory} from '../core.js';
+import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,EditHistory,visibilityRuns} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -145,4 +145,11 @@ test('history limits records and checks message, chat, source and swipe identity
     msg.mes=msg.swipes[0]='C';assert.equal(h.latest(snapshot(scope,0)),null);
     h.push({...before,afterSource:'C'});h.push({...before,afterSource:'C'});assert.equal(h.records.length,2);
     h.drop(msg);assert.equal(h.records.length,0);
+});
+
+test('visibility range changes only eligible messages and groups consecutive runs',()=>{
+    const chat=[{}, {is_system:true,extra:{type:'generic'}}, {is_system:true}, {}, {}];
+    assert.deepEqual(visibilityRuns(chat,0,4,false),{runs:[[0,0],[3,4]],count:3});
+    assert.deepEqual(visibilityRuns(chat,0,4,true),{runs:[[2,2]],count:1});
+    assert.deepEqual(visibilityRuns(chat,4,5,false),{runs:[],count:0});
 });

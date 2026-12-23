@@ -5,6 +5,7 @@
 - Improve selection mapping and independent translation corrections.
 - Add scoped edit undo, original copying, scroll restoration and token count refresh.
 - Join contextual selection controls; keep hover material and source picker contrast stable.
+- Group individual and range visibility actions above deletion.
 
 ## 1.0.1
 
