@@ -1,6 +1,7 @@
 /** Pure helpers. Never inspect a different message or a different swipe. */
 export const DEFAULTS = Object.freeze({
     contextMenu: true, longPress: true, selectionEdit: true,
+    chatInfo: Object.freeze({profile:false,model:false,preset:false,persona:false,historyTokens:false,labels:false}),
     menu: {swipes:true, hide:true, jump:true, alias:true, connection:true, reload:true, remove:true, truncate:true},
     aliasSource: '', aliasReplacement: 'user', aliasAuto: true,
     sampling: [],
@@ -8,7 +9,16 @@ export const DEFAULTS = Object.freeze({
 export function settingsWithDefaults(saved = {}) {
     const {profileVariable: _removed, menu: _oldMenu, ...rest} = saved || {};
     return {...DEFAULTS, ...rest, menu:{...DEFAULTS.menu},
+        chatInfo:Object.fromEntries(Object.keys(DEFAULTS.chatInfo).map(key=>[key,rest.chatInfo?.[key]===true])),
         sampling: Array.isArray(rest.sampling) ? rest.sampling : []};
+}
+// The host stores these counts with its per-chat prompt itemizations. Do not
+// calculate tokens from the chat or inspect older prompt bodies.
+export function recentHistoryTokens(prompts,chatLength){
+    const entry=Array.isArray(prompts)?prompts.at(-1):null;
+    const count=entry?.oaiConversationTokens;
+    if(entry?.main_api!=='openai'||!Number.isInteger(entry.mesId)||entry.mesId<0||entry.mesId>=chatLength||!Number.isSafeInteger(count)||count<0)return null;
+    return count;
 }
 export function hashText(value = '') {
     let h = 2166136261;

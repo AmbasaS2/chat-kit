@@ -4,6 +4,7 @@
 
 - Clarify the SillyTavern refresh action label.
 - Add on-demand AI passage editing, non-modal review and native new-swipe saving.
+- Group settings and add optional, on-demand chat information to the existing menu.
 
 ## 1.0.4
 

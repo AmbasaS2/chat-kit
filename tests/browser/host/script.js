@@ -1,4 +1,8 @@
 export let name1='Alex';export let is_send_press=false;export let chat_metadata={};
+export let isChatLoading=false;
+window.fixtureInfoReads={profile:0,model:0,preset:0,historyTokens:0};
+export let itemizedPrompts=new Proxy([{mesId:3,main_api:'openai',oaiConversationTokens:12345}],{get(target,key,receiver){if(key==='at')window.fixtureInfoReads.historyTokens++;return Reflect.get(target,key,receiver);}});
+window.fixtureSetPromptState=(prompts,loading=false)=>{itemizedPrompts=prompts;isChatLoading=loading;};
 export const chat=[{mes:'The **blue** sky.',name:'Alex',is_user:true},{mes:'The window was open.',name:'Character',swipe_id:1,swipes:['The door was open.','The window was open.','The window was shut.']},{mes:'Alex waved.',name:'Character'},{mes:'The stars rose. The long night was quiet.',name:'Character',extra:{display_text:'별이 떠올랐다. 긴 밤은 조용했다.',phraseDesk:{}}}];
 const listeners={};
 export const es={on(n,f){(listeners[n]??=[]).push(f)},removeListener(n,f){listeners[n]=listeners[n]?.filter(x=>x!==f)},async emit(n,...a){for(const f of listeners[n]||[])await f(...a)}};

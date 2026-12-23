@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
+import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -206,10 +206,58 @@ function visibilityMenu(target,x,y){
     }
     place(el,x,y);
 }
+const chatInfoFields=[['profile','Connection profile','연결 프로필'],['model','Model','모델'],['preset','Preset','프리셋'],['persona','Persona','페르소나'],['historyTokens','Chat history tokens','채팅 기록 토큰']];
+function activeModel(context){
+    const api=context.mainApi??host.main_api;
+    if(api==='openai')return context.getChatCompletionModel?.();
+    if(api==='novel')return host.nai_settings?.model;
+    if(api==='textgenerationwebui'){
+        const s=context.textCompletionSettings;
+        if(s?.type==='ooba')return s.custom_model;
+        if(s?.type==='huggingface')return 'tgi';
+        if(s?.type)return s[s.type+'_model'];
+    }
+}
+function addChatInfo(el,target){
+    const selected=chatInfoFields.filter(([key])=>settings.chatInfo[key]);
+    if(!selected.length)return;
+    // Only read already-loaded host state, and only for the enabled fields.
+    let context;
+    const getHost=()=>context??=ctx();
+    const read=key=>{
+        switch(key){
+            case 'profile':{
+                const manager=extension_settings.connectionManager;
+                return manager?.profiles?.find(p=>p.id===manager.selectedProfile)?.name||tr('None','미선택');
+            }
+            case 'model':return activeModel(getHost());
+            case 'preset':return getHost().getPresetManager?.()?.getSelectedPresetName?.();
+            case 'persona':return host.name1;
+            case 'historyTokens':{
+                const count=!host.isChatLoading&&host.getCurrentChatId()===target.chatId?recentHistoryTokens(host.itemizedPrompts,target.chat.length):null;
+                return count===null?tr('Not counted','미집계'):tr('Last ','최근 ')+count.toLocaleString(ko?'ko-KR':'en-US')+'t';
+            }
+        }
+    };
+    const header=node('div','ck-chat-info');header.setAttribute('role','presentation');
+    for(const [key,en,kr] of selected){
+        const label=tr(en,kr);let value;
+        try{value=read(key);}catch{}
+        value=String(value||tr('Unavailable','미확인'));
+        if(aliasOn)value=maskText(value,aliasSource(),settings.aliasReplacement);
+        const row=node('div','ck-chat-info-row');
+        const detail=key==='historyTokens'?tr('Last recorded chat history included in a Chat Completion prompt, not a live total.','ST의 최근 Chat Completion 프롬프트에 포함된 채팅 기록 집계값입니다. 전체 채팅의 실시간 합계가 아닙니다.'):'';
+        row.title=label+': '+value+(detail?'\n'+detail:'');
+        if(settings.chatInfo.labels)row.append(node('span','ck-chat-info-label',label));
+        row.append(node('span','ck-chat-info-value',value));header.append(row);
+    }
+    el.append(header,separator());
+}
 function openMenu(target,x,y){
     if(!settings.contextMenu||!target)return;
     clearSelection();
     const el=makePopup();el.setAttribute('role','menu');
+    addChatInfo(el,target);
     const actions=menuActions(settings,target.msg,target.length,target.index);
     const mutationDisabled=blocked();
     const dismiss=fn=>()=>{removePopup();return fn();};
@@ -769,7 +817,7 @@ function openManualEditor(job){
     el.append(actions);placeEditor(el);
 }
 function field(parent,label,input){const e=node('label','ck-label');e.append(node('span','ck-label-text',label),input);parent.append(e);return input;}
-function checkbox(parent,label,value,fn){const e=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=!!value;input.addEventListener('change',()=>{fn(input.checked);saveSettings();});e.append(input,node('span','',label));parent.append(e);return input;}
+function checkbox(parent,label,value,key){const e=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=!!value;input.dataset.ckSetting=key;e.append(input,node('span','',label));parent.append(e);return input;}
 function opts(el,items,selected){el.replaceChildren();for(const [value,label] of items){const o=node('option','',label);o.value=value;el.append(o);}if(items.some(x=>x[0]===selected))el.value=selected;}
 function connectionMenu(target,x,y){
     const el=makePopup('ck-dialog ck-compact-panel');
@@ -868,10 +916,24 @@ function mountSettings(){
     document.getElementById('ck-settings')?.remove();panel=node('div','ck-settings inline-drawer');panel.id='ck-settings';
     const header=node('div','inline-drawer-toggle inline-drawer-header');const title=node('b','','Chat Kit');header.append(title,node('div','inline-drawer-icon fa-solid fa-circle-chevron-down down'));
     const content=node('div','inline-drawer-content');content.style.display='none';panel.append(header,content);hostEl.append(panel);
-    checkbox(content,tr('Message context menu','메시지 우클릭 메뉴'),settings.contextMenu,v=>{settings.contextMenu=v;closeAll();});
-    checkbox(content,tr('Mobile long press','모바일 길게 누르기'),settings.longPress,v=>{settings.longPress=v;cancelHold();});
-    checkbox(content,tr('Selection edit button','드래그 수정 버튼'),settings.selectionEdit,v=>{settings.selectionEdit=v;clearSelection();if(!v)discardRewrite();});
-
+    const group=label=>{const section=node('section','ck-settings-group');section.append(node('div','ck-settings-title',label));content.append(section);return section;};
+    const opening=group(tr('Open menu','메뉴 열기'));
+    checkbox(opening,tr('Right-click menu','우클릭 메뉴'),settings.contextMenu,'contextMenu');
+    checkbox(opening,tr('Mobile long press','모바일 길게 누르기'),settings.longPress,'longPress');
+    const info=group(tr('Chat information','채팅 정보 표시')),grid=node('div','ck-info-grid');info.append(grid);
+    for(const [key,en,kr] of chatInfoFields)checkbox(grid,tr(en,kr),settings.chatInfo[key],key);
+    checkbox(info,tr('Show information labels','정보 제목 함께 표시'),settings.chatInfo.labels,'labels');
+    const editing=group(tr('Passage editing','문장 편집'));
+    checkbox(editing,tr('Selection edit button','드래그 수정 버튼'),settings.selectionEdit,'selectionEdit');
+    content.addEventListener('change',e=>{
+        const key=e.target.dataset?.ckSetting,v=e.target.checked;
+        if(key==='contextMenu'){settings.contextMenu=v;closeAll();}
+        else if(key==='longPress'){settings.longPress=v;cancelHold();}
+        else if(key==='selectionEdit'){settings.selectionEdit=v;clearSelection();if(!v)discardRewrite();}
+        else if(Object.hasOwn(settings.chatInfo,key)){settings.chatInfo[key]=v;removePopup();}
+        else return;
+        saveSettings();
+    });
 }
 function boot(){
     globalThis[INSTANCE]?.dispose?.();

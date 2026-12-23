@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
+import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,recentHistoryTokens,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -47,6 +47,24 @@ test('old menu switches migrate to visible context actions; no Quick Reply varia
     assert(menuActions(s,{swipes:['a','b']},2,0).includes('swipes'));
     assert(!menuActions(s,{swipes:['a']},1,0).includes('truncate'));
     assert.equal(maskText('ALEX Alex Alex','Alex','user'),'ALEX user user');
+});
+test('chat information settings are opt-in and preserve existing controls',()=>{
+    const defaults=settingsWithDefaults();
+    assert.deepEqual(defaults.chatInfo,{profile:false,model:false,preset:false,persona:false,historyTokens:false,labels:false});
+    const settings=settingsWithDefaults({contextMenu:false,longPress:false,selectionEdit:false,chatInfo:{model:true,labels:true,profile:'true',extra:true}});
+    assert.deepEqual(settings.chatInfo,{profile:false,model:true,preset:false,persona:false,historyTokens:false,labels:true});
+    assert.equal(settings.contextMenu,false);assert.equal(settings.longPress,false);assert.equal(settings.selectionEdit,false);
+    settings.chatInfo.model=false;assert.equal(defaults.chatInfo.model,false);
+});
+test('cached native history count reads only the last available item',()=>{
+    const item={mesId:2,main_api:'openai',oaiConversationTokens:12345};
+    const entries=[null,item];Object.defineProperty(entries,0,{get(){throw Error('Older history read');}});
+    assert.equal(recentHistoryTokens(entries,3),12345);
+    assert.equal(recentHistoryTokens([{...item,oaiConversationTokens:0}],3),0);
+    assert.equal(recentHistoryTokens(entries,2),null);
+    assert.equal(recentHistoryTokens([{...item,main_api:'textgenerationwebui'}],3),null);
+    assert.equal(recentHistoryTokens([{...item,oaiConversationTokens:'12345'}],3),null);
+    assert.equal(recentHistoryTokens([],3),null);assert.equal(recentHistoryTokens(undefined,3),null);
 });
 test('connection commands reject command injection before mutation',()=>{
     assert.throws(()=>safeSlashValue('bad | /reload-page'));
