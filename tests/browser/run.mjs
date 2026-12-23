@@ -51,7 +51,13 @@ try{
         await menu(1);await p.getByRole('button',{name:'이 메시지만 숨김 해제',exact:true}).click();await p.waitForFunction(()=>fixtureChat[1].is_system===false);
         await menu(1);
         const labels=await p.locator('.ck-menu-item').allTextContents();
-        assert(labels.indexOf('이 메시지만 숨기기')>labels.indexOf('새로고침'));
+        assert(labels.includes('ST 새로고침'));
+        assert(!labels.includes('새로고침'));
+        assert(labels.indexOf('이 메시지만 숨기기')>labels.indexOf('ST 새로고침'));
+        await p.getByRole('button',{name:'ST 새로고침',exact:true}).click();
+        await p.getByText('ST를 새로고침하시겠습니까?',{exact:true}).waitFor();
+        await p.getByRole('button',{name:'취소',exact:true}).click();
+        await menu(1);
         assert(labels.findIndex(l=>l.includes('범위 숨기기 / 해제'))<labels.indexOf('이 메시지만 삭제'));
         await p.getByRole('button',{name:'범위 숨기기 / 해제',exact:true}).click();
         await p.getByRole('button',{name:/처음부터 여기까지 숨기기/}).click();

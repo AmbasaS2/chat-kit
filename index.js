@@ -219,7 +219,7 @@ function openMenu(target,x,y){
     if(actions.includes('jump'))el.append(menuItem(tr('Jump to chat position','채팅 바로가기'),'arrows-up-down',()=>jumpMenu(target,x,y),{submenu:true}));
     if(actions.includes('alias'))el.append(menuItem(tr('Capture alias','이름 가리기'),'eye-slash',()=>aliasMenu(target,x,y),{tail:aliasOn?tr('On','사용 중'):'',submenu:true}));
     if(actions.includes('connection'))el.append(menuItem(tr('Connection settings','연결 설정'),'plug',()=>connectionMenu(target,x,y),{submenu:true}));
-    if(actions.includes('reload'))el.append(menuItem(tr('Refresh','새로고침'),'rotate',dismiss(()=>confirmAction(tr('Refresh this page?','페이지를 새로고침하시겠습니까?'),()=>location.reload(),tr('Refresh','새로고침')))));
+    if(actions.includes('reload'))el.append(menuItem(tr('Refresh ST','ST 새로고침'),'rotate',dismiss(()=>confirmAction(tr('Refresh SillyTavern?','ST를 새로고침하시겠습니까?'),()=>location.reload(),tr('Refresh ST','ST 새로고침')))));
     if(actions.includes('hide')){
         if(el.childElementCount)el.append(separator());
         const hidden=!!target.msg.is_system;

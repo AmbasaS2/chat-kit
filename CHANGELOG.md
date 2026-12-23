@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+
+- Clarify the SillyTavern refresh action label.
+
 ## 1.0.4
 
 - Expand the responsive editing dialog and apply theme-aware, full-contrast text fields.
