@@ -52,6 +52,21 @@ function readableIndex(source) {
     };
     const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',hellip:'…'};
     for(let i=0;i<source.length;){
+        if(source.startsWith('<!--',i)){const stop=source.indexOf('-->',i+4);i=stop<0?source.length:stop+3;continue;}
+        const opaque=source.slice(i).match(/^<(script|style|template|noscript)\b[^>]*>/i);
+        if(opaque){
+            const close=new RegExp('</'+opaque[1]+'\\s*>','ig');close.lastIndex=i+opaque[0].length;
+            const hit=close.exec(source);i=hit?close.lastIndex:source.length;continue;
+        }
+        // A Markdown destination is metadata, not visible link text.
+        if(source.startsWith('](',i)){
+            let depth=1,j=i+2;
+            for(;j<source.length&&source[j]!=='\n';j++){
+                if(source[j]==='\\'){j++;continue;}
+                if(source[j]==='(')depth++;else if(source[j]===')'&&!--depth)break;
+            }
+            if(!depth){i=j+1;continue;}
+        }
         const tag=source.slice(i).match(/^<\/?[A-Za-z][^>]*>/);
         if(tag){if(/^<\/?(?:br|p|div|li|blockquote|hr)\b/i.test(tag[0]))push(' ',i,i+tag[0].length);i+=tag[0].length;continue;}
         const entity=source.slice(i).match(/^&(#x[0-9a-f]+|#\d+|[a-z]+);/i);
@@ -62,7 +77,8 @@ function readableIndex(source) {
     }
     return {text:out.join(''),map,ends};
 }
-const readable=value=>readableIndex(String(value??'')).text.trim();
+export const readableText=value=>readableIndex(String(value??'')).text.trim();
+const readable=readableText;
 function allMatches(hay,needle){
     const found=[];if(!needle)return found;
     for(let i=hay.indexOf(needle);i>=0;i=hay.indexOf(needle,i+1))found.push(i);
@@ -76,7 +92,22 @@ function contextScore(hay,start,length,context){
     while(r<after.length&&r<right.length&&after[r]===right[r])r++;
     return l+r;
 }
+function projectionMatch(hay,needle,context){
+    if(typeof context?.full!=='string'||!Number.isInteger(context.start)||!Number.isInteger(context.end))return null;
+    const visible=readableIndex(context.full);
+    if(visible.text.trim()!==hay.trim())return null;
+    let from=visible.ends.findIndex(end=>end>context.start);
+    if(from<0)return -1;
+    let to=from;while(to<visible.map.length&&visible.map[to]<context.end)to++;
+    while(from<to&&visible.text[from]===' ')from++;
+    while(to>from&&visible.text[to-1]===' ')to--;
+    if(visible.text.slice(from,to)!==needle)return -1;
+    const offset=from-(visible.text.length-visible.text.trimStart().length)+(hay.length-hay.trimStart().length);
+    return hay.slice(offset,offset+needle.length)===needle?offset:-1;
+}
 function chooseMatch(hay,needle,context){
+    const projected=projectionMatch(hay,needle,context);
+    if(projected!==null)return projected;
     const matches=allMatches(hay,needle);
     if(matches.length===1)return matches[0];
     if(!matches.length||!context)return -1;
@@ -88,7 +119,9 @@ export function exactSpan(source,selection,context){
     return start<0?null:{start,end:start+text.length,text:source.slice(start,start+text.length)};
 }
 export function originalSpan(source,selection,context){
-    const exact=exactSpan(source,selection,context);
+    // Locate the rendered occurrence before trying literal matching: a visually
+    // identical word can occur both as literal text and as an encoded entity.
+    const exact=typeof context?.full==='string'?null:exactSpan(source,selection,context);
     if(exact)return exact;
     const needle=readable(selection);
     if(!needle)return null;
@@ -226,11 +259,14 @@ export function translationSpan(msg,selection,context){
 export function selectionEdit(msg,selection,context){
     const raw=sourceOf(msg);
     if(raw===null)return null;
+    const display=msg.extra?.display_text;
+    const view=typeof context?.full==='string'?readable(context.full):null;
+    const sourceView=view!==null&&view===readable(raw);
+    const distinctDisplay=typeof display==='string'&&readable(display)!==readable(raw);
+    if(distinctDisplay&&!sourceView)return translationSpan(msg,selection,context);
     const direct=originalSpan(raw,selection,context);
-    // When an aligned translated span is available and direct matching is not
-    // possible, expand to the corresponding source unit(s), not the entire msg.
     if(direct)return direct;
-    return translationSpan(msg,selection,context);
+    return sourceView?null:translationSpan(msg,selection,context);
 }
 export function manualSpan(source,start,end){
     if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end>source.length||start>=end)return null;
@@ -256,4 +292,32 @@ export function safeSlashValue(value) {
     const s=String(value??'');
     if(/[|\r\n\\]|\{\{|\}\}/.test(s)) throw new Error('Unsafe command argument');
     return JSON.stringify(s);
+}
+
+// Store only the differing range, keyed to the exact source/display revision.
+// These records never replace another display owner's cache.
+export function displayPatch(base,next){
+    if(base===next)return null;
+    let start=0,end=base.length,tail=next.length;
+    while(start<end&&start<tail&&base[start]===next[start])start++;
+    while(end>start&&tail>start&&base[end-1]===next[tail-1]){end--;tail--;}
+    return {start,end,text:base.slice(start,end),replacement:next.slice(start,tail)};
+}
+export function displayKey(source,base){return hashText(source)+':'+source.length+':'+hashText(base)+':'+base.length;}
+export function applyDisplayPatch(base,patch){
+    if(!patch||!Number.isSafeInteger(patch.start)||!Number.isSafeInteger(patch.end)||patch.start<0||patch.end<patch.start||patch.end>base.length||typeof patch.replacement!=='string'||base.slice(patch.start,patch.end)!==patch.text)return base;
+    return base.slice(0,patch.start)+patch.replacement+base.slice(patch.end);
+}
+export class EditHistory {
+    records=[];
+    constructor(limit=20){this.limit=limit;}
+    push(record){this.records.push(record);if(this.records.length>this.limit)this.records.shift();}
+    latest(target){
+        const record=this.records.findLast(r=>r.msg===target.msg&&r.chat===target.chat&&r.chatId===target.chatId&&r.swipe===target.swipe);
+        return record?.afterSource===target.source?record:null;
+    }
+    remove(record){this.records=this.records.filter(r=>r!==record);}
+    drop(msg){this.records=this.records.filter(r=>r.msg!==msg);}
+    prune(chat){this.records=this.records.filter(r=>chat.includes(r.msg));}
+    clear(){this.records=[];}
 }

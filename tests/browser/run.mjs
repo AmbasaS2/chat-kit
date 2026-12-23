@@ -69,9 +69,11 @@ try{
         const [pdBox,penBox]=await Promise.all([pdButton.boundingBox(),pen.boundingBox()]);
         assert.equal(pdBox.width,penBox.width);assert.equal(pdBox.height,penBox.height);
         assert(Math.abs(pdBox.y-penBox.y)<2);assert(Math.abs(penBox.x-pdBox.x-pdBox.width-3)<2);
-        const styleOf=async el=>el.evaluate(e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.color,s.borderRadius,s.borderTopWidth,s.boxShadow];});
+        const styleOf=async el=>el.evaluate(e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.color];});
         assert.deepEqual(await styleOf(pdButton),await styleOf(pen));
-        assert.equal(await pdButton.evaluate(e=>e.classList.contains('ck-paired')),false);
+        assert.equal(await pdButton.evaluate(e=>e.classList.contains('ck-paired')),true);
+        const baseStyle=await styleOf(pen);await pen.hover();assert.deepEqual(await styleOf(pen),baseStyle);
+        assert.equal(await pen.evaluate(e=>getComputedStyle(e).opacity),'1');
         await pen.click();await p.locator('.ck-editor').waitFor();await centered();
         assert.equal(await p.locator('.ck-editor textarea').inputValue(),'blue');
         await p.locator('.ck-editor textarea').fill('silver');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
@@ -81,6 +83,13 @@ try{
         });
         await p.locator('.ck-pencil').click();await p.locator('.ck-editor textarea').fill('');await p.getByRole('button',{name:'저장',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[0].mes==='The  sky.');
+        await p.waitForFunction(()=>fixtureChat[0].extra?.token_count===fixtureChat[0].mes.length);
+        await menu(0);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
+        await menu(0);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[0].mes==='The **blue** sky.');
+        await menu(0);assert.equal(await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).count(),0);
+        await p.keyboard.press('Escape');
         await p.evaluate(()=>document.querySelector('.pd-selection-bubble')?.remove());
         // Legacy/unmapped translated text opens manual source selection instead of failing.
         await p.evaluate(()=>{
@@ -95,6 +104,20 @@ try{
         await p.getByRole('button',{name:'선택 구간 수정',exact:true}).click();await centered();
         assert.equal(await p.locator('.ck-editor textarea').first().inputValue(),'The stars rose.');
         await p.locator('.ck-editor textarea').first().fill('The sun rose.');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
+        // A translation can be corrected without alignment and without changing the original.
+        await p.evaluate(()=>{const body=document.querySelector('[mesid="3"] .mes_text');const r=document.createRange();r.selectNodeContents(body);const sel=getSelection();sel.removeAllRanges();sel.addRange(r);globalThis[Symbol.for('chat-kit.selection-ready.v1')](null);});
+        await p.locator('.ck-pencil').click();
+        await p.getByRole('button',{name:'번역문 저장',exact:true}).waitFor();
+        const picker=p.locator('.ck-original-picker');assert.equal(await picker.evaluate(e=>getComputedStyle(e).opacity),'1');
+        await p.locator('.ck-editor textarea').first().fill('해가 떠올랐다. 긴 밤은 조용했다.');
+        await p.getByRole('button',{name:'번역문 저장',exact:true}).click();
+        await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('해가'));
+        assert.equal(await p.evaluate(()=>fixtureChat[3].mes),'The sun rose. The long night was quiet.');
+        assert.equal(await p.evaluate(()=>fixtureChat[3].extra.display_text),'별이 떠올랐다. 긴 밤은 조용했다.');
+        await p.evaluate(async()=>{fixtureRender();await fixtureEmit('MESSAGE_UPDATED',3);});
+        await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('해가'));
+        await menu(3);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();
+        await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('별이'));
         await menu(2);await p.getByRole('button',{name:'이 메시지만 삭제',exact:true}).click();await p.getByRole('button',{name:'삭제',exact:true}).click();await p.waitForFunction(()=>fixtureChat.length===3);
         assert.deepEqual(errors,[]);await p.close();console.log(width+'px: compact contextual menu, touch, settings, connection, edit and synchronous companion passed');
     }

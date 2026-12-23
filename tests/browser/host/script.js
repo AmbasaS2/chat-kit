@@ -9,7 +9,7 @@ export const saveSettingsDebounced=()=>{};
 export const saveChatConditional=async()=>{window.saveCount=(window.saveCount||0)+1};
 export function render(){document.querySelector('#chat').innerHTML='';chat.forEach((m,i)=>{
  const e=document.createElement('div');e.className='mes';e.setAttribute('mesid',i);
- let n=document.createElement('div');n.className='name_text';n.textContent=m.name;e.append(n);
+ let n=document.createElement('div');n.className='name_text';n.textContent=m.name;e.append(n);const count=document.createElement('span');count.className='tokenCounterDisplay';count.textContent=m.extra?.token_count!=null?m.extra.token_count+'t':'';e.append(count);
  let text=document.createElement('div');text.className='mes_text';text.textContent=m.extra?.display_text||m.mes;text.innerHTML=text.innerHTML.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');e.append(text);document.querySelector('#chat').append(e);
 });}
 export function updateMessageBlock(i,m){const e=document.querySelector('[mesid="'+i+'"] .mes_text');e.textContent=m.extra?.display_text||m.mes;e.innerHTML=e.innerHTML.replace(/\*\*(.*?)\*\*/g,'<b>$1</b>');}

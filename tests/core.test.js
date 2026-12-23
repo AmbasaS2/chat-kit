@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan} from '../core.js';
+import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,EditHistory} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -104,4 +104,45 @@ test('clearing a selected range removes complete emphasis but guards structural 
     assert.equal(replaceSpan(html,originalSpan(html,'<b>quiet</b>'),''),null);
     const code='Before `quiet` after.';
     assert.equal(replaceSpan(code,originalSpan(code,'`quiet`'),''),null);
+});
+
+test('rendered coordinates distinguish repeated encoded and formatted text',()=>{
+    const raw='First &amp; then **&** again.';
+    const full='First & then & again.';
+    const context={full,start:full.indexOf('&'),end:full.indexOf('&')+1,before:'First ',after:' then & again.'};
+    assert.equal(originalSpan(raw,'&',context).text,'&amp;');
+    const second=full.lastIndexOf('&');
+    assert.equal(originalSpan(raw,'&',{full,start:second,end:second+1}).start,raw.lastIndexOf('&'));
+    const hidden='<style>.quiet{color:red}</style>quiet';
+    assert.equal(originalSpan(hidden,'quiet',{full:'quiet',start:0,end:5}).start,hidden.lastIndexOf('quiet'));
+});
+test('source and translation containing the same word use displayed origin',()=>{
+    const msg=fixture(),rec=msg.extra.phraseDesk.variants.one.canonical;
+    rec.units[1].ko='door 방이 조용했다.';
+    msg.extra.display_text='문이 열렸다. door 방이 조용했다.';
+    const full=msg.extra.display_text,start=full.indexOf('door');
+    assert.equal(selectionEdit(msg,'door',{full,start,end:start+4}).text,'The room was quiet.');
+    const raw=msg.mes,j=raw.indexOf('door');
+    assert.equal(selectionEdit(msg,'door',{full:raw,start:j,end:j+4}).text,'door');
+});
+test('display-only correction is a deterministic range tied to base revision',()=>{
+    const base='문이 열렸다. 방이 조용했다.',next='문이 열렸다. 방이 환했다.';
+    const patch=displayPatch(base,next);
+    assert.equal(applyDisplayPatch(base,patch),next);
+    assert.equal(applyDisplayPatch('different',patch),'different');
+    assert.equal(displayPatch(base,base),null);
+    assert.notEqual(displayKey('source',base),displayKey('changed',base));
+    assert.notEqual(displayKey('source',base),displayKey('source',next));
+});
+test('history limits records and checks message, chat, source and swipe identity',()=>{
+    const h=new EditHistory(2),msg={mes:'A',swipe_id:0,swipes:['A','Other']};
+    const chat=[msg],scope={chat,chatId:'one'};
+    const before=snapshot(scope,0);msg.mes=msg.swipes[0]='B';
+    const record={...before,afterSource:'B'};h.push(record);
+    assert.equal(h.latest(snapshot(scope,0)),record);
+    msg.swipe_id=1;assert.equal(h.latest(snapshot(scope,0)),null);
+    msg.swipe_id=0;assert.equal(h.latest(snapshot({...scope,chatId:'two'},0)),null);
+    msg.mes=msg.swipes[0]='C';assert.equal(h.latest(snapshot(scope,0)),null);
+    h.push({...before,afterSource:'C'});h.push({...before,afterSource:'C'});assert.equal(h.records.length,2);
+    h.drop(msg);assert.equal(h.records.length,0);
 });

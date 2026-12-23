@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.2
+
+- Improve selection mapping and independent translation corrections.
+- Add scoped edit undo, original copying, scroll restoration and token count refresh.
+- Join contextual selection controls; keep hover material and source picker contrast stable.
+
 ## 1.0.1
 
 - Match the existing Aa button's material and size without altering it, center selection editors in the visible viewport, and refine the three checkbox rows.

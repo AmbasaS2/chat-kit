@@ -2,11 +2,14 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,manualSpan} from './core.js';
+import {settingsWithDefaults,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,manualSpan,originalSpan,activeCanonical,readableText,displayPatch,displayKey,applyDisplayPatch,EditHistory} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
 let settings, panel, popup, pencil, selectionJob, selectionTimer, hold, holdTimer, busy=false;
+const history=new EditHistory();
+let ownEdit=null,scrollEpoch=0,overlayFrame=0;
+const overlayQueue=new Map();
 let aliasOn=false, masking=new Map(), listeners=[], hostListeners=[], popupAnchor=null, pairedBubble=null;
 const ko = [document.documentElement.lang,navigator.language].some(v=>/^ko(?:-|$)/i.test(v||''));
 const tr=(a,b)=>ko?b:a;
@@ -30,6 +33,7 @@ async function run(command){
     return result?.pipe??'';
 }
 function findMessage(target){return target?.closest?.('#chat .mes[mesid]')||null;}
+function mounted(index){return document.querySelector('#chat .mes[mesid="'+index+'"]');}
 function targetFor(mes){const n=Number(mes?.getAttribute('mesid'));return Number.isInteger(n)&&n>=0?snapshot(scope(),n):null;}
 function removePopup(){popup?.remove();popup=null;popupAnchor=null;}
 function removePencil(){pencil?.remove();pencil=null;selectionJob=null;pairedBubble?.classList.remove('ck-paired','ck-paired-right');pairedBubble=null;}
@@ -107,6 +111,7 @@ function askSwipes(target){
     if(!order.length)return;
     confirmAction(tr('Keep the current swipe and delete '+order.length+' other swipe(s)?','현재 스와이프를 남기고 나머지 '+order.length+'개를 삭제하시겠습니까?'),()=>withTarget(target,async()=>{
         if(target.msg.swipes.length!==count)throw new Error('Swipe count changed');
+        history.drop(target.msg);
         for(const index of order){
             if(scope().chat!==target.chat||scope().chatId!==target.chatId||target.chat[target.index]!==target.msg||generation())throw new Error('Chat changed');
             const before=target.msg.swipes.length;
@@ -175,6 +180,8 @@ function openMenu(target,x,y){
     const actions=menuActions(settings,target.msg,target.length,target.index);
     const mutationDisabled=blocked();
     const dismiss=fn=>()=>{removePopup();return fn();};
+    if(undoRecord(target))el.append(menuItem(tr('Undo edit','문장 수정 되돌리기'),'rotate-left',dismiss(()=>undoEdit(target)),{disabled:mutationDisabled}));
+    el.append(menuItem(tr('Copy original','원문 복사'),'copy',dismiss(()=>copyOriginal(target))));
     if(actions.includes('swipes'))el.append(menuItem(tr('Clean swipes','스와이프 청소'),'eraser',dismiss(()=>askSwipes(target)),{disabled:mutationDisabled}));
     if(actions.includes('hide')){
         const hidden=!!target.msg.is_system;
@@ -203,6 +210,7 @@ function onContext(e){
 }
 function cancelHold(){clearTimeout(holdTimer);hold=null;}
 function onDown(e){
+    scrollEpoch++;
     if(e.target.closest?.('.pd-selection-bubble'))clearSelection();
     if(popup&&!popup.contains(e.target))removePopup();
     if(e.pointerType!=='touch'||!settings.longPress||!settings.contextMenu||ignored(e.target)||e.target.closest('.mes_text'))return;
@@ -220,14 +228,7 @@ function selectionInfo(){
     if(!target||!text||text.length>10000)return null;
     const rects=Array.from(range.getClientRects()).filter(r=>r.width&&r.height),rect=rects.at(-1)||range.getBoundingClientRect();
     if(!rect.width||!rect.height)return null;
-    let context=null;
-    try{
-        const before=document.createRange(),after=document.createRange();
-        before.selectNodeContents(a);before.setEnd(range.startContainer,range.startOffset);
-        after.selectNodeContents(a);after.setStart(range.endContainer,range.endOffset);
-        context={before:before.toString().slice(-160),after:after.toString().slice(0,160)};
-    }catch{}
-    return {target,rect,text,context,range:range.cloneRange()};
+    return {target,rect,text,range:range.cloneRange(),body:a};
 }
 function sameRange(a,b){
     return !!a&&!!b&&a.startContainer===b.startContainer&&a.endContainer===b.endContainer&&a.startOffset===b.startOffset&&a.endOffset===b.endOffset;
@@ -252,7 +253,7 @@ function showPencil(pdOverride){
     if(!pencil){
         pencil=button('',()=>{
             const saved=selectionJob;removePencil();
-            if(saved){saved.span=selectionEdit(saved.target.msg,saved.text,saved.context);openEditor(saved);}
+            if(saved)resolveEditJob(saved);
         },'ck-pencil');
         pencil.append(icon('pencil'));pencil.title=tr('Edit selected text','문장 수정');pencil.setAttribute('aria-label',pencil.title);
         pencil.addEventListener('pointerdown',e=>e.preventDefault());
@@ -261,12 +262,11 @@ function showPencil(pdOverride){
     // Reuse the exact selection control; do not tear down and repaint it.
     selectionJob=job;
     pencil.classList.remove('ck-paired-pencil','ck-paired-right');
-    for(const name of ['width','height','bg','ink','radius','shadow'])pencil.style.removeProperty('--ck-pencil-'+name);
+    for(const name of ['width','height','bg','ink','radius','shadow','active'])pencil.style.removeProperty('--ck-pencil-'+name);
     if(pd?.isConnected){
-        const r=pd.getBoundingClientRect(),v=viewport(),gap=3;
+        const r=pd.getBoundingClientRect(),v=viewport(),gap=0;
         if(r.width&&r.height){
-            // Match Aa's rendered theme and size once, without restyling Aa or
-            // watching for changes. Independent compact buttons remain legible.
+            // Match the current companion material without watching its layout.
             const style=getComputedStyle(pd);
             pencil.style.setProperty('--ck-pencil-width',r.width+'px');
             pencil.style.setProperty('--ck-pencil-height',r.height+'px');
@@ -274,12 +274,16 @@ function showPencil(pdOverride){
             pencil.style.setProperty('--ck-pencil-ink',style.color);
             pencil.style.setProperty('--ck-pencil-radius',style.borderRadius);
             pencil.style.setProperty('--ck-pencil-shadow',style.boxShadow);
+            const active=style.getPropertyValue('--pd-surface-hover').trim();if(active)pencil.style.setProperty('--ck-pencil-active',active);
             const width=r.width;
             pairedBubble=pd;pd.classList.remove('ck-paired','ck-paired-right');
-            pencil.classList.add('ck-paired-pencil');
-            if(r.right+gap+width<=v.left+v.width-8){place(pencil,r.right+gap,r.top);return;}
-            if(r.left-gap-width>=v.left+8){place(pencil,r.left-gap-width,r.top);return;}
-            place(pencil,r.right-width,r.bottom+gap);return;
+            if(r.right+gap+width<=v.left+v.width-8){
+                pd.classList.add('ck-paired');pencil.classList.add('ck-paired-pencil');place(pencil,r.right,r.top);return;
+            }
+            if(r.left-gap-width>=v.left+8){
+                pd.classList.add('ck-paired','ck-paired-right');pencil.classList.add('ck-paired-pencil','ck-paired-right');place(pencil,r.left-width,r.top);return;
+            }
+            place(pencil,r.right-width,r.bottom+3);return;
         }
     }
     place(pencil,job.rect.right-pencil.offsetWidth,job.rect.bottom+6);
@@ -288,6 +292,220 @@ function onPhraseSelectionReady(pd){
     clearTimeout(selectionTimer);selectionTimer=null;
     if(!settings.selectionEdit||popup){removePencil();return;}
     showPencil(pd||null);
+}
+// Read the visible text once, at the point where editing is requested.
+function visibleParts(body,range=null){
+    let before='',selected='',after='';
+    const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+    let n;
+    while((n=walker.nextNode())){
+        const e=n.parentElement;
+        if(!e||e.closest('script,style,noscript,template,button,textarea,svg,[hidden],[aria-hidden="true"]')||
+            !e.getClientRects().length||getComputedStyle(e).visibility==='hidden')continue;
+        const t=n.nodeValue||'';
+        if(!range){selected+=t;continue;}
+        const a=range.comparePoint(n,0),b=range.comparePoint(n,t.length);
+        if(b<0){before+=t;continue;}if(a>0){after+=t;continue;}
+        const start=n===range.startContainer?range.startOffset:0,end=n===range.endContainer?range.endOffset:t.length;
+        before+=t.slice(0,start);selected+=t.slice(start,end);after+=t.slice(end);
+    }
+    return {before:before.slice(-160),after:after.slice(0,160),full:before+selected+after,start:before.length,end:before.length+selected.length,selected};
+}
+const OVERLAY='chatKitTranslationEdits';
+function translationView(msg){
+    const base=msg?.extra?.display_text,source=sourceOf(msg);
+    if(typeof base!=='string'||source===null||!base||!msg.extra?.phraseDesk&&!msg.extra?.phraseDeskOriginal)return null;
+    const key=displayKey(source,base),patch=msg.extra?.[OVERLAY]?.[key];
+    return {base,key,patch,text:applyDisplayPatch(base,patch)};
+}
+function setOverlay(msg,key,patch){
+    function put(extra){
+        if(!extra)return;
+        const entries={...extra[OVERLAY]};delete entries[key];
+        if(patch)entries[key]=patch;
+        const keys=Object.keys(entries);for(const k of keys.slice(0,Math.max(0,keys.length-8)))delete entries[k];
+        if(Object.keys(entries).length)extra[OVERLAY]=entries;else delete extra[OVERLAY];
+    }
+    put(msg.extra??={});
+    const slot=msg.swipe_info?.[Number(msg.swipe_id)]?.extra;
+    if(slot&&slot!==msg.extra)put(slot);
+}
+function paintOverlay(target,force=false){
+    if(!target||!current(scope(),target))return;
+    const view=translationView(target.msg),mes=mounted(target.index),body=mes?.querySelector('.mes_text');
+    if(!view||!body||body.querySelector('textarea,input,[contenteditable=true]'))return;
+    const shown=readableText(visibleParts(body).full);
+    // Never replace an original preview or another display.
+    if(!force&&shown!==readableText(view.base))return;
+    if(!force&&view.text===view.base)return;
+    host.updateMessageBlock(target.index,{...target.msg,extra:{...target.msg.extra,display_text:view.text}});
+    if(aliasOn)applyMask(mes);
+}
+function queueOverlay(index){
+    const target=snapshot(scope(),index);
+    if(!target||!translationView(target.msg)?.patch)return;
+    overlayQueue.set(index,target);
+    if(overlayFrame)return;
+    overlayFrame=requestAnimationFrame(()=>{
+        overlayFrame=0;
+        const jobs=[...overlayQueue.values()];overlayQueue.clear();
+        for(const t of jobs)paintOverlay(t);
+    });
+}
+function clearOverlayQueue(){
+    if(overlayFrame)cancelAnimationFrame(overlayFrame);overlayFrame=0;overlayQueue.clear();
+}
+function queueMountedOverlays(){
+    if(!ctx().chat.some(msg=>msg.extra?.[OVERLAY]))return;
+    for(const mes of document.querySelectorAll('#chat .mes[mesid]'))queueOverlay(Number(mes.getAttribute('mesid')));
+}
+function resolveEditJob(job){
+    if(!current(scope(),job.target)||!job.body.isConnected)return;
+    const context=visibleParts(job.body,job.range);
+    if(!context.selected.trim())return;
+    job.context=context;
+    const view=translationView(job.target.msg);
+    const shown=readableText(context.full),source=readableText(job.target.source);
+    if(view&&shown!==source){
+        // Match against the currently displayed translation, including any local edits.
+        job.displaySpan=originalSpan(view.text,job.text,context);
+        if(!job.displaySpan&&view.text.trim()){
+            job.displaySpan={start:0,end:view.text.length,text:view.text};job.fullDisplay=true;
+        }
+        job.view=view;
+        if(view.patch)job.span=null;
+        else job.span=selectionEdit(job.target.msg,job.text,context);
+    }else job.span=originalSpan(job.target.source,job.text,context);
+    openEditor(job);
+}
+function captureScroll(index){
+    const chat=document.getElementById('chat'),mes=mounted(index);
+    return {chat,top:mes?.getBoundingClientRect().top,epoch:scrollEpoch,id:scope().chatId,msg:scope().chat[index]};
+}
+function restoreScroll(anchor,index){
+    const apply=()=>{
+        if(scrollEpoch!==anchor.epoch||scope().chatId!==anchor.id||scope().chat[index]!==anchor.msg||!Number.isFinite(anchor.top))return;
+        const mes=mounted(index);if(!mes)return;
+        const delta=mes.getBoundingClientRect().top-anchor.top;
+        if(Math.abs(delta)<1)return;
+        if(anchor.chat&&anchor.chat.scrollHeight>anchor.chat.clientHeight+1){anchor.chat.scrollTop+=delta;}
+        else window.scrollBy({top:delta,behavior:'instant'});
+    };
+    apply();requestAnimationFrame(apply);
+}
+function setTokenCount(msg,index,value){
+    const extra=msg.extra??={};
+    const slot=msg.swipe_info?.[Number(msg.swipe_id)]?.extra;
+    for(const e of new Set([extra,slot].filter(Boolean))){
+        if(value==null)delete e.token_count;else e.token_count=value;
+    }
+    const counter=mounted(index)?.querySelector('.tokenCounterDisplay');
+    if(counter)counter.textContent=value==null?'':value+'t';
+}
+function needsTokenCount(msg){
+    return !!ctx().powerUserSettings?.message_token_count_enabled||Number.isFinite(msg.extra?.token_count);
+}
+async function refreshTokens(target){
+    const count=ctx().getTokenCountAsync;
+    if(typeof count!=='function')return;
+    const reasoning=target.msg.extra?.reasoning||'';
+    try{
+        const value=await count(reasoning+target.source,0);
+        const now=scope();
+        // A late result may not write into a different message or swipe.
+        if(now.chat!==target.chat||now.chatId!==target.chatId||now.chat[target.index]!==target.msg||
+            sourceOf(target.msg)!==target.source||target.msg.swipe_id!==target.swipe||(target.msg.extra?.reasoning||'')!==reasoning||
+            !Number.isFinite(value)||value<0)return;
+        setTokenCount(target.msg,target.index,value);await host.saveChatConditional();
+    }catch{}
+}
+async function mutateSource(target,next,paired=null){
+    const {msg,index}=target,anchor=captureScroll(index),previous=msg.mes;
+    const recalc=next!==target.source&&needsTokenCount(msg),previousExtra=paired?structuredClone(msg.extra):null;
+    ownEdit=msg;
+    try{
+        msg.mes=next;if(msg.swipe_id!=null)msg.swipes[Number(msg.swipe_id)]=next;
+        if(paired)try{paired.commit();}catch(error){
+            msg.mes=previous;if(msg.swipe_id!=null)msg.swipes[Number(msg.swipe_id)]=target.source;
+            msg.extra=previousExtra;throw error;
+        }
+        if(recalc)setTokenCount(msg,index,null);
+        if(host.chat_metadata)host.chat_metadata.tainted=true;
+        if(next!==target.source)await emit('MESSAGE_EDITED',index);
+        const live=()=>scope().chat===target.chat&&scope().chatId===target.chatId&&target.chat[index]===msg&&msg.swipe_id===target.swipe&&sourceOf(msg)===next;
+        if(!live())throw Error('Edit target changed');
+        host.updateMessageBlock(index,msg);
+        const renderedDisplay=msg.extra?.display_text;
+        await emit('MESSAGE_UPDATED',index);
+        if(!live())throw Error('Edit target changed');
+        if(msg.extra?.display_text!==renderedDisplay)host.updateMessageBlock(index,msg);
+        restoreScroll(anchor,index);
+        await host.saveChatConditional();
+        if(recalc&&live()){const saved=snapshot(scope(),index);if(saved)void refreshTokens(saved);}
+    }finally{ownEdit=null;}
+}
+function historyRecord(target,afterSource,details={}){
+    return {msg:target.msg,chat:target.chat,chatId:target.chatId,swipe:target.swipe,beforeSource:target.source,afterSource,...details};
+}
+function undoRecord(target){
+    const record=history.latest(target);
+    if(!record)return null;
+    if(record.kind==='paired'){
+        const unit=activeCanonical(target.msg)?.record?.units?.[record.unitIndex];
+        if(!unit||unit.ko!==record.newTranslation)return null;
+    }
+    if(record.kind==='display'){
+        const view=translationView(target.msg);
+        if(!view||view.key!==record.key||view.text!==record.afterDisplay)return null;
+    }
+    return record;
+}
+async function undoEdit(target){
+    const record=undoRecord(target);if(!record)return notify(tr('No matching edit to undo.','되돌릴 수정 기록이 없습니다.'),'warning');
+    await withTarget(target,async()=>{
+        let pair=null;
+        if(record.kind==='paired'){
+            pair=globalThis[BRIDGE]?.prepare?.({message:target.msg,source:target.source,nextSource:record.beforeSource,unitIndex:record.unitIndex,translation:record.oldTranslation});
+            if(!pair)return notify(tr('The translation changed. Undo is unavailable.','번역문이 변경되어 되돌릴 수 없습니다.'),'warning');
+        }
+        if(record.kind==='display'){
+            const anchor=captureScroll(target.index);
+            setOverlay(target.msg,record.key,record.beforePatch);
+            paintOverlay(snapshot(scope(),target.index),true);restoreScroll(anchor,target.index);
+            await host.saveChatConditional();
+        }else await mutateSource(target,record.beforeSource,pair);
+        history.remove(record);
+        notify(tr('Edit undone.','수정을 되돌렸습니다.'),'success');
+    });
+}
+async function copyOriginal(target){
+    if(!current(scope(),target))return;
+    try{await navigator.clipboard.writeText(target.source);}
+    catch{
+        const active=document.activeElement,el=node('textarea');el.value=target.source;
+        el.style.cssText='position:fixed;left:0;top:0;opacity:0;pointer-events:none';
+        document.body.append(el);el.focus({preventScroll:true});el.select();
+        try{if(!document.execCommand('copy'))throw Error('Copy failed');}
+        finally{el.remove();active?.focus?.({preventScroll:true});}
+    }
+    notify(tr('Original copied.','원문을 복사했습니다.'),'success');
+}
+async function saveDisplay(job,value){
+    const {target,displaySpan}=job,view=translationView(target.msg);
+    if(!displaySpan||!view||view.key!==job.view?.key||view.text!==job.view.text)return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
+    const next=replaceSpan(view.text,displaySpan,value);
+    if(next==null||!next.trim())return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
+    if(next===view.text){removePopup();return;}
+    removePopup();
+    try{await withTarget(target,async()=>{
+        const anchor=captureScroll(target.index);
+        setOverlay(target.msg,view.key,displayPatch(view.base,next));
+        paintOverlay(snapshot(scope(),target.index),true);
+        restoreScroll(anchor,target.index);
+        await host.saveChatConditional();
+        history.push(historyRecord(target,target.source,{kind:'display',key:view.key,beforePatch:view.patch?structuredClone(view.patch):null,afterDisplay:next}));
+        notify(tr('Translation saved.','번역문을 저장했습니다.'),'success');
+    });}catch{notify(errorText(),'error');}
 }
 function openEditor(job){
     if(!current(scope(),job.target)||blocked()){notify(tr('The selected message changed.','선택한 메시지가 변경되었습니다.'),'warning');return;}
@@ -300,10 +518,10 @@ function openEditor(job){
     let translated=null;
     const bridge=globalThis[BRIDGE];
     const canPair=job.span.translation!=null&&job.span.unitIndex!=null&&typeof bridge?.prepare==='function';
-    if(job.span.translation!=null){
-        translated=node('textarea','text_pole ck-text');translated.rows=3;translated.value=job.span.translation;translated.readOnly=!canPair;
-        const label=node('label','ck-label',job.span.manual?tr('Selected text','선택한 문장'):tr('Translation','번역문'));label.append(translated);el.append(label);
-        if(!canPair&&!job.span.manual)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
+    if(job.span.translation!=null||job.displaySpan){
+        translated=node('textarea','text_pole ck-text');translated.rows=3;translated.value=canPair?job.span.translation:(job.displaySpan?.text??job.span.translation);translated.readOnly=!canPair&&!job.displaySpan;
+        const label=node('label','ck-label',job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):job.span.manual?tr('Selected text','선택한 문장'):tr('Translation','번역문'));label.append(translated);el.append(label);
+        if(translated.readOnly&&!job.span.manual)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
     }
     let retranslate=null;
     if(job.target.msg.extra?.phraseDesk||job.target.msg.extra?.phraseDeskOriginal){
@@ -316,34 +534,31 @@ function openEditor(job){
         const next=replaceSpan(job.target.source,job.span,deleting?'':orig.value);
         if(next==null)return notify(tr('Keep protected formatting, or select a complete formatted span.','서식이 보호된 구간입니다. 서식을 유지하거나 완전한 강조 구간을 선택해 주세요.'),'warning');
         if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
-        const translationChanged=!deleting&&canPair&&translated.value!==job.span.translation;
+        const translationChanged=!!translated&&!translated.readOnly&&translated.value!==(canPair?job.span.translation:job.displaySpan?.text);
+        if(translationChanged&&!canPair){
+            if(next!==job.target.source)return notify(tr('Save original and display edits separately.','원문 수정과 번역문 수정은 따로 저장해 주세요.'),'warning');
+            return saveDisplay(job,translated.value);
+        }
         if(next===job.target.source&&!translationChanged){removePopup();return;}
         let paired=null;
         if(translationChanged){
-            if(!translated.value.trim()||!compatibleMarkup(job.span.translation,translated.value))return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
+            if(deleting||!translated.value.trim()||!compatibleMarkup(job.span.translation,translated.value))return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
             try{paired=bridge.prepare({message:job.target.msg,source:job.target.source,nextSource:next,unitIndex:job.span.unitIndex,translation:translated.value});}catch{}
-            if(!paired)return notify(tr('The edited pair cannot be aligned safely. Edit only the original or select one smaller unit.','수정한 두 문장을 안전하게 대응시킬 수 없습니다. 원문만 수정하거나 범위를 줄여 주세요.'),'warning');
+            if(!paired){
+                if(next===job.target.source&&job.view&&!job.fullDisplay){
+                    const whole=originalSpan(job.view.text,job.span.translation,job.context);
+                    if(whole)return saveDisplay({...job,displaySpan:whole},translated.value);
+                }
+                return notify(tr('The edited pair cannot be aligned safely. Edit the fields separately.','원문과 번역문을 따로 수정해 주세요.'),'warning');
+            }
         }
         const wantsRetranslation=!!retranslate?.checked&&!paired;
         removePopup();
         try{
             await withTarget(job.target,async()=>{
-                const {msg,index}=job.target;
-                const beforeMes=msg.mes, beforeExtra=paired?structuredClone(msg.extra):null;
-                msg.mes=next;
-                if(msg.swipe_id!=null)msg.swipes[Number(msg.swipe_id)]=next;
-                if(paired)try{paired.commit();}catch(error){
-                    msg.mes=beforeMes;if(msg.swipe_id!=null)msg.swipes[Number(msg.swipe_id)]=job.target.source;
-                    msg.extra=beforeExtra;throw error;
-                }
-                if(host.chat_metadata)host.chat_metadata.tainted=true;
-                await emit('MESSAGE_EDITED',index);
-                host.updateMessageBlock(index,msg);
-                const renderedDisplay=msg.extra?.display_text;
-                await emit('MESSAGE_UPDATED',index);
-                // Only redraw again if a display owner actually invalidated its projection.
-                if(msg.extra?.display_text!==renderedDisplay)host.updateMessageBlock(index,msg);
-                await host.saveChatConditional();
+                const {index}=job.target;
+                await mutateSource(job.target,next,paired);
+                history.push(historyRecord(job.target,next,paired?{kind:'paired',unitIndex:job.span.unitIndex,oldTranslation:job.span.translation,newTranslation:translated.value}:{kind:'source'}));
                 if(wantsRetranslation){
                     const btn=document.querySelector('#chat .mes[mesid="'+index+'"] .pd-message-translate-btn');
                     if(btn)btn.click();else notify(tr('Use Phrase Desk to retranslate this message.','Phrase Desk에서 이 메시지를 다시 번역해 주세요.'));
@@ -367,17 +582,20 @@ function openManualEditor(job){
     getSelection()?.removeAllRanges();
     const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
-    const selected=node('div','ck-reference',job.text);
-    field(el,tr('Selected text','선택한 문장'),selected);
-    el.append(node('p','ck-hint',tr('The selected text could not be located in the original. Select the part to edit below.','선택한 문장의 원문 위치를 찾지 못했습니다. 아래 원문에서 바꿀 부분을 선택해 주세요.')));
+    const selected=job.displaySpan?node('textarea','text_pole ck-text'):node('div','ck-reference',job.text);
+    if(job.displaySpan){selected.value=job.displaySpan.text;selected.rows=3;}
+    field(el,job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):tr('Selected text','선택한 문장'),selected);
+    el.append(node('p','ck-hint',job.displaySpan?tr('To edit the original, select a range below.','원문도 수정하려면 아래에서 해당 구간을 선택해 주세요.'):tr('Select the corresponding original text below.','아래 원문에서 수정할 구간을 선택해 주세요.')));
     const source=node('textarea','text_pole ck-text ck-original-picker');source.value=job.target.source;source.rows=6;source.readOnly=true;source.wrap='soft';
-    field(el,tr('Original','원문'),source);
+    field(el,tr('Original (select a range)','원문 (구간 선택)'),source);
     const next=button(tr('Edit selection','선택 구간 수정'),()=>{
         const span=manualSpan(job.target.source,source.selectionStart,source.selectionEnd);
         if(!span)return notify(tr('Select the text to edit.','수정할 원문을 선택해 주세요.'),'warning');
         openEditor({...job,span:{...span,translation:job.text,unitIndex:null,manual:true}});
     });
-    const actions=node('div','ck-actions');actions.append(button(tr('Cancel','취소'),removePopup),next);el.append(actions);placeEditor(el);
+    const actions=node('div','ck-actions');actions.append(button(tr('Cancel','취소'),removePopup),next);
+    if(job.displaySpan)actions.append(button(tr('Save translation','번역문 저장'),()=>saveDisplay(job,selected.value)));
+    el.append(actions);placeEditor(el);
 }
 function field(parent,label,input){const e=node('label','ck-label');e.append(node('span','ck-label-text',label),input);parent.append(e);return input;}
 function checkbox(parent,label,value,fn){const e=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=!!value;input.addEventListener('change',()=>{fn(input.checked);saveSettings();});e.append(input,node('span','',label));parent.append(e);return input;}
@@ -489,21 +707,30 @@ function boot(){
     settings=settingsWithDefaults(extension_settings[NS]);extension_settings[NS]=settings;
     mountSettings();
     listen(document,'contextmenu',onContext);
+    listen(document,'click',e=>{
+        const toggle=e.target.closest?.('.pd-message-translate-btn');
+        if(toggle){const target=targetFor(findMessage(toggle));if(target)queueOverlay(target.index);}
+    });
     listen(document,'pointerdown',onDown);
     listen(document,'pointermove',e=>{if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10)cancelHold();},{passive:true});
     listen(document,'pointerup',e=>{cancelHold();if(!e.target.closest?.('.ck-pencil,.pd-selection-bubble'))scheduleSelection();});
     listen(document,'pointercancel',cancelHold);
     listen(document,'selectionchange',scheduleSelection);
-    listen(document,'keydown',e=>{if(e.key==='Escape')closeAll();});
+    listen(document,'keydown',e=>{scrollEpoch++;if(e.key==='Escape')closeAll();});
+    listen(document,'wheel',()=>scrollEpoch++,{passive:true,capture:true});
+    listen(document,'touchmove',()=>scrollEpoch++,{passive:true,capture:true});
     listen(window,'resize',repositionPopup,{passive:true});
     listen(window,'scroll',clearSelection,{passive:true,capture:true});
     if(window.visualViewport){listen(window.visualViewport,'resize',repositionPopup,{passive:true});listen(window.visualViewport,'scroll',repositionPopup,{passive:true});}
-    bindHost('CHAT_CHANGED',()=>{closeAll();cancelHold();restoreMask();aliasOn=false;});
+    bindHost('CHAT_CHANGED',()=>{closeAll();cancelHold();restoreMask();aliasOn=false;history.clear();clearOverlayQueue();queueMountedOverlays();});
+    bindHost('MESSAGE_EDITED',idx=>{const msg=ctx().chat[Number(idx)];if(msg&&msg!==ownEdit)history.drop(msg);});
+    bindHost('MESSAGE_SWIPE_DELETED',()=>history.clear());
     for(const name of ['MESSAGE_RECEIVED','USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED']){
-        bindHost(name,(idx)=>{clearSelection();if(aliasOn){const n=Number(idx?.messageId??idx);if(Number.isInteger(n))applyMask(document.querySelector('#chat .mes[mesid="'+n+'"]'));else if(name==='MORE_MESSAGES_LOADED')applyMaskVisible();}});
+        bindHost(name,(idx)=>{clearSelection();const id=Number(idx?.messageId??idx);if(name==='MORE_MESSAGES_LOADED')queueMountedOverlays();else if(Number.isInteger(id))queueOverlay(id);if(aliasOn){const n=Number(idx?.messageId??idx);if(Number.isInteger(n))applyMask(document.querySelector('#chat .mes[mesid="'+n+'"]'));else if(name==='MORE_MESSAGES_LOADED')applyMaskVisible();}});
     }
-    bindHost('MESSAGE_DELETED',()=>{closeAll();if(aliasOn)for(const text of masking.keys())if(!text.isConnected)masking.delete(text);});
+    bindHost('MESSAGE_DELETED',()=>{closeAll();history.prune(ctx().chat);clearOverlayQueue();queueMountedOverlays();if(aliasOn)for(const text of masking.keys())if(!text.isConnected)masking.delete(text);});
+    queueMountedOverlays();
     globalThis[CK_SYNC]=onPhraseSelectionReady;
-    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];closeAll();cancelHold();restoreMask();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
+    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];closeAll();cancelHold();restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
