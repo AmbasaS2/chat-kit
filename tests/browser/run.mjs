@@ -46,16 +46,72 @@ try{
         const menu=async idx=>{await p.evaluate(()=>getSelection()?.removeAllRanges());await p.locator('[mesid="'+idx+'"] .name_text').click({button:'right'});await p.locator('.ck-menu').waitFor();};
         const fit=async selector=>{const box=await p.locator(selector).boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);assert(box.y>=0&&box.y+box.height<=741);};
         const centered=async()=>{await fit('.ck-editor');const r=await p.locator('.ck-editor').boundingBox();assert(Math.abs(r.x+r.width/2-width/2)<2);assert(Math.abs(r.y+r.height/2-370)<2);};
-        if(width===360){
-            const header=p.locator('[mesid="1"] .name_text');await header.dispatchEvent('pointerdown',{pointerType:'touch',pointerId:1,clientX:120,clientY:130});
-            await p.locator('.ck-menu').waitFor();await header.dispatchEvent('pointerup',{pointerType:'touch',pointerId:1});
-        }else await menu(1);
+        const touchMenu=async selector=>{
+            const header=p.locator(selector);
+            await header.tap();assert.equal(await p.locator('.ck-menu').count(),0);
+            await header.tap();await p.locator('.ck-menu').waitFor();
+        };
+        if(width===360)await touchMenu('[mesid="1"] .name_text');else await menu(1);
         await fit('.ck-menu');
         const baseMenu=await p.locator('.ck-menu').boundingBox();assert.equal(baseMenu.width,184);
         assert.equal(await p.locator('.ck-chat-info').count(),0);
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:0,model:0,preset:0,historyTokens:0});
         await p.keyboard.press('Escape');
         const set=async(key,on)=>{const panel=p.locator('#ck-settings .inline-drawer-content');if(!(await panel.isVisible()))await p.locator('#ck-settings .inline-drawer-header').click();await panel.locator('[data-ck-setting="'+key+'"]').setChecked(on);};
+        // Mobile: genuine touchscreen taps, native long press, scrolling, stale
+        // headers, settings toggles and body selection must remain separate.
+        if(width===360){
+            const header=p.locator('[mesid="1"] .name_text');
+            const body=p.locator('[mesid="1"] .mes_text');
+            const absent=async()=>assert.equal(await p.locator('.ck-menu').count(),0);
+            const gesture=async(el,type='pointerdown',extra={})=>el.dispatchEvent(type,{pointerType:'touch',pointerId:5,isPrimary:true,clientX:90,clientY:110,...extra});
+            assert.equal(await header.evaluate(e=>getComputedStyle(e).userSelect),'none');
+            assert.equal(await header.evaluate(e=>getComputedStyle(e.closest('.ch_name')).touchAction),'manipulation');
+            assert.notEqual(await body.evaluate(e=>getComputedStyle(e).userSelect),'none');
+            // Long press must not open, even when Safari supplies a MouseEvent.
+            await gesture(header);await p.waitForTimeout(610);
+            await gesture(header,'contextmenu');await absent();
+            await header.dispatchEvent('contextmenu',{button:2});await absent();
+            await gesture(header,'pointerup');await header.dispatchEvent('click');await absent();
+            // A drag and a cancelled gesture are not taps.
+            await header.tap();await gesture(header);await gesture(header,'pointermove',{clientX:130});
+            await gesture(header,'pointerup',{clientX:130});await header.dispatchEvent('click');await absent();
+            await header.tap();await gesture(header);await gesture(header,'pointercancel');await absent();
+            // Separated taps, different message and rerender are not a pair.
+            await header.tap();await p.waitForTimeout(510);await header.tap();await absent();
+            await p.locator('[mesid="0"] .name_text').tap();await absent();
+            await p.evaluate(()=>fixtureRender());await header.tap();await absent();
+            await p.evaluate(()=>window.dispatchEvent(new Event('scroll')));await header.tap();await absent();
+            await p.evaluate(()=>fixtureEmit('MESSAGE_SWIPED',1));await header.tap();await absent();
+            await p.keyboard.press('Escape');
+            // Native body interactions never open the Kit menu.
+            await body.tap();await body.tap();await absent();
+            await p.evaluate(()=>getSelection()?.removeAllRanges());
+            // Translation/action buttons in the message header are excluded.
+            await p.evaluate(()=>{
+                const btn=document.createElement('button');btn.className='pd-message-translate-btn';btn.textContent='T';
+                document.querySelector('[mesid="1"] .ch_name').append(btn);
+            });
+            const pd=p.locator('[mesid="1"] .pd-message-translate-btn');
+            await pd.tap();await pd.tap();await absent();await pd.evaluate(e=>e.remove());
+            // Menu text is non-selectable but jump input and the editor retain normal input behavior.
+            await touchMenu('[mesid="1"] .name_text');
+            assert.equal(await p.locator('.ck-menu-item').first().evaluate(e=>getComputedStyle(e).userSelect),'none');
+            assert.equal(await p.evaluate(()=>String(getSelection())), '');
+            await p.keyboard.press('Escape');
+            await set('mobileDoubleTap',false);
+            assert.equal(await p.locator('html').evaluate(e=>e.classList.contains('ck-mobile-double-tap')),false);
+            await p.locator('#ck-settings .inline-drawer-header').click();
+            await header.tap();await header.tap();await absent();
+            await menu(1);await p.keyboard.press('Escape');
+            await set('mobileDoubleTap',true);await set('contextMenu',false);
+            await p.locator('#ck-settings .inline-drawer-header').click();
+            await header.click({button:'right'});await absent();
+            await touchMenu('[mesid="1"] .name_text');await p.keyboard.press('Escape');
+            await set('contextMenu',true);await p.locator('#ck-settings .inline-drawer-header').click();
+            // Reset the menu fixture's cached-read assertions for later tests.
+            assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:0,model:0,preset:0,historyTokens:0});
+        }
         await set('labels',true);await p.locator('#ck-settings .inline-drawer-header').click();
         await menu(1);assert.equal(await p.locator('.ck-chat-info').count(),0);assert.equal((await p.locator('.ck-menu').boundingBox()).height,baseMenu.height);
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:0,model:0,preset:0,historyTokens:0});
@@ -66,7 +122,7 @@ try{
         await p.keyboard.press('Escape');for(const key of ['profile','preset','historyTokens','labels'])await set(key,true);
         await p.locator('#ck-settings .inline-drawer-header').click();
         await p.evaluate(()=>window.fixtureModel='provider/model-with-a-very-long-name-that-cannot-fit');
-        if(width===360){const header=p.locator('[mesid="1"] .name_text');await header.dispatchEvent('pointerdown',{pointerType:'touch',pointerId:2,clientX:120,clientY:130});await p.locator('.ck-menu').waitFor();await header.dispatchEvent('pointerup',{pointerType:'touch',pointerId:2});}else await menu(1);
+        if(width===360)await touchMenu('[mesid="1"] .timestamp');else await menu(1);
         assert.equal((await p.locator('.ck-menu').boundingBox()).width,baseMenu.width);await fit('.ck-menu');
         assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','채팅 기록 토큰']);
         assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Profile A','provider/model-with-a-very-long-name-that-cannot-fit','Preset A','12,345t']);
@@ -164,6 +220,14 @@ try{
         await p.waitForTimeout(480);assert.equal(await p.locator('.ck-pencil').count(),0);
         const pair=()=>p.evaluate(()=>[!!document.querySelector('.pd-selection-bubble'),!!document.querySelector('.ck-pencil')]);
         await p.evaluate(()=>fixtureReady());assert.deepEqual(await pair(),[true,true]);
+        if(width===360){
+            const body=p.locator('[mesid="0"] .mes_text');
+            for(let i=0;i<2;i++){
+                const init={pointerType:'touch',isPrimary:true,pointerId:6,clientX:80,clientY:100};
+                await body.dispatchEvent('pointerdown',init);await body.dispatchEvent('pointerup',init);await body.dispatchEvent('click');
+            }
+            assert.equal(await p.locator('.ck-menu').count(),0);assert.deepEqual(await pair(),[true,true]);
+        }
         await p.locator('.pd-selection-bubble').dispatchEvent('pointerdown',{pointerType:'mouse',button:0});assert.deepEqual(await pair(),[true,true]);
         assert.deepEqual(await p.evaluate(()=>{window.dispatchEvent(new Event('scroll'));return [!!document.querySelector('.pd-selection-bubble'),!!document.querySelector('.ck-pencil')];}),[false,false]);
         await p.waitForTimeout(480);assert.deepEqual(await pair(),[false,false]);

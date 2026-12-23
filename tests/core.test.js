@@ -57,8 +57,18 @@ test('chat information settings are opt-in and preserve existing controls',()=>{
     assert.deepEqual(defaults.chatInfo,{profile:false,model:false,preset:false,historyTokens:false,labels:false});
     const settings=settingsWithDefaults({contextMenu:false,longPress:false,selectionEdit:false,chatInfo:{model:true,labels:true,profile:'true',extra:true,persona:true}});
     assert.deepEqual(settings.chatInfo,{profile:false,model:true,preset:false,historyTokens:false,labels:true});
-    assert.equal(settings.contextMenu,false);assert.equal(settings.longPress,false);assert.equal(settings.selectionEdit,false);
+    assert.equal(settings.contextMenu,false);assert.equal(settings.mobileDoubleTap,false);assert(!Object.hasOwn(settings,'longPress'));assert.equal(settings.selectionEdit,false);
     settings.chatInfo.model=false;assert.equal(defaults.chatInfo.model,false);
+});
+test('mobile gesture preference migrates once and remains independent of desktop right-click',()=>{
+    assert.equal(settingsWithDefaults().mobileDoubleTap,true);
+    assert.equal(settingsWithDefaults({longPress:true}).mobileDoubleTap,true);
+    assert.equal(settingsWithDefaults({longPress:false}).mobileDoubleTap,false);
+    assert.equal(settingsWithDefaults({contextMenu:false,longPress:true}).mobileDoubleTap,false);
+    const mobileOnly=settingsWithDefaults({contextMenu:false,mobileDoubleTap:true,longPress:false});
+    assert.equal(mobileOnly.mobileDoubleTap,true);assert.equal(mobileOnly.contextMenu,false);
+    assert(!Object.hasOwn(mobileOnly,'longPress'));
+    assert.deepEqual(settingsWithDefaults(JSON.parse(JSON.stringify(mobileOnly))),mobileOnly);
 });
 test('each menu item can be hidden independently without losing context-specific guards',()=>{
     const msg={swipes:['a','b']};

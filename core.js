@@ -1,14 +1,16 @@
 /** Pure helpers. Never inspect a different message or a different swipe. */
 export const DEFAULTS = Object.freeze({
-    contextMenu: true, longPress: true, selectionEdit: true,
+    contextMenu: true, mobileDoubleTap: true, selectionEdit: true,
     chatInfo: Object.freeze({profile:false,model:false,preset:false,historyTokens:false,labels:false}),
     menu: Object.freeze({undo:true, copy:true, swipes:true, jump:true, alias:true, connection:true, reload:true, hide:true, rangeHide:true, remove:true, truncate:true}),
     aliasSource: '', aliasReplacement: 'user', aliasAuto: true,
     sampling: [],
 });
 export function settingsWithDefaults(saved = {}) {
-    const {profileVariable: _removed, menu: savedMenu, ...rest} = saved || {};
-    return {...DEFAULTS, ...rest, menu:Object.fromEntries(Object.keys(DEFAULTS.menu).map(key=>[key,savedMenu?.[key]!==false])),
+    const {profileVariable: _removed, menu: savedMenu, longPress, mobileDoubleTap, ...rest} = saved || {};
+    return {...DEFAULTS, ...rest,
+        mobileDoubleTap:typeof mobileDoubleTap==='boolean'?mobileDoubleTap:rest.contextMenu!==false&&longPress!==false,
+        menu:Object.fromEntries(Object.keys(DEFAULTS.menu).map(key=>[key,savedMenu?.[key]!==false])),
         chatInfo:Object.fromEntries(Object.keys(DEFAULTS.chatInfo).map(key=>[key,rest.chatInfo?.[key]===true])),
         sampling: Array.isArray(rest.sampling) ? rest.sampling : []};
 }

@@ -6,7 +6,7 @@ import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,selec
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
-let settings, panel, popup, pencil, selectionJob, selectionTimer, hold, holdTimer, busy=false;
+let settings, panel, popup, pencil, selectionJob, selectionTimer, touchDown, touchClick, firstTap, lastPointerType, busy=false;
 const history=new EditHistory();
 let ownEdit=null,scrollEpoch=0,overlayFrame=0,rewriteTask=null;
 const overlayQueue=new Map();
@@ -643,11 +643,11 @@ const UI_COPY = Object.freeze({
     "Menú de clic derecho",
     "右鍵菜單"
   ],
-  "Mobile long press": [
-    "モバイル長押し",
-    "移动端长按",
-    "Pulsación larga en móvil",
-    "移動端長按"
+  "Mobile double tap": [
+    "モバイルでダブルタップ",
+    "移动端双击",
+    "Doble toque en móvil",
+    "行動端雙擊"
   ],
   "Menu items": [
     "メニュー項目の表示",
@@ -767,7 +767,7 @@ function clearSelection(){
     if(settings.selectionEdit)try{coordinatedSelection()?.dismiss();}catch{}
     clearLocalSelection();
 }
-function closeAll(){removePopup();clearSelection();}
+function closeAll(){resetTouch();removePopup();clearSelection();}
 function viewport(){const v=window.visualViewport;return {left:v?.offsetLeft||0,top:v?.offsetTop||0,width:v?.width||innerWidth,height:v?.height||innerHeight};}
 function place(el,x,y){
     const v=viewport(),m=8;
@@ -779,6 +779,7 @@ function place(el,x,y){
     if(el===popup)popupAnchor={x,y};
 }
 function repositionPopup(){
+    resetTouch();
     if(popup&&popupAnchor){if(popupAnchor.center)placeEditor(popup);else place(popup,popupAnchor.x,popupAnchor.y);}
     clearSelection();
 }
@@ -982,7 +983,8 @@ function addChatInfo(el,target){
     el.append(header,separator());
 }
 function openMenu(target,x,y){
-    if(!settings.contextMenu||!target)return;
+    if(!target)return false;
+    resetTouch();
     clearSelection();
     const el=makePopup();el.setAttribute('role','menu');
     addChatInfo(el,target);
@@ -1013,22 +1015,60 @@ function openMenu(target,x,y){
 function ignored(target){return !!target?.closest?.('a,button,input,textarea,select,summary,[contenteditable=true],.mes_buttons,.mes_edit_buttons,.pd-menu,.pd-selection-bubble,.ck-popup,.ck-pencil,.pd-message-translate-btn');}
 function activeSelection(){const sel=getSelection();return sel&&!sel.isCollapsed&&String(sel).trim();}
 function onContext(e){
-    if(!settings.contextMenu||ignored(e.target)||activeSelection())return;
+    // Mobile Safari can emit contextmenu as a MouseEvent without pointerType.
+    // A physical mouse press replaces the last touch provenance in onDown.
+    if(!settings.contextMenu||lastPointerType==='touch'||e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents||ignored(e.target)||activeSelection())return;
     const mes=findMessage(e.target),target=targetFor(mes);if(!target)return;
-    // The OS retains long-press text selection. A touch contextmenu on the message chrome is ours.
-    if(e.pointerType==='touch'&&e.target.closest('.mes_text'))return;
     if(openMenu(target,e.clientX,e.clientY)){e.preventDefault();e.stopPropagation();}
 }
-function cancelHold(){clearTimeout(holdTimer);hold=null;}
+function resetTouch(){touchDown=touchClick=firstTap=null;}
+function updateMobileGesture(){
+    document.documentElement.classList.toggle('ck-mobile-double-tap',settings.mobileDoubleTap);
+    resetTouch();
+}
+function touchHeader(target){
+    if(ignored(target)||target?.closest?.('.mes_text,.mes_reasoning,.mes_reasoning_details,.mes_button,.menu_button,[role=button],.pd-dialog,.pd-modal-backdrop'))return null;
+    const header=target?.closest?.('.ch_name,.name_text,.timestamp');
+    return header?findMessage(header):null;
+}
 function onDown(e){
     scrollEpoch++;
+    lastPointerType=e.pointerType||'mouse';
+    touchDown=touchClick=null;
     if(e.target.closest?.('.pd-selection-bubble')&&!coordinatedSelection())clearSelection();
-    if(rewriteTask&&e.target.closest?.('.ck-rewrite-status'))return;
+    if(rewriteTask&&e.target.closest?.('.ck-rewrite-status')){resetTouch();return;}
     if(popup&&!popup.contains(e.target))removePopup();
-    if(e.pointerType!=='touch'||!settings.longPress||!settings.contextMenu||ignored(e.target)||e.target.closest('.mes_text'))return;
-    const target=targetFor(findMessage(e.target));if(!target)return;
-    hold={target,x:e.clientX,y:e.clientY,pointer:e.pointerId};
-    holdTimer=setTimeout(()=>{const h=hold;hold=null;if(h&&!activeSelection()&&current(scope(),h.target))openMenu(h.target,h.x,h.y);},550);
+    if(lastPointerType!=='touch'||e.isPrimary===false||!settings.mobileDoubleTap){resetTouch();return;}
+    const mes=touchHeader(e.target);
+    if(!mes){resetTouch();return;}
+    if(firstTap?.mes!==mes)firstTap=null;
+    touchDown={mes,pointer:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now()};
+}
+function onMove(e){
+    if(touchDown&&e.pointerId===touchDown.pointer&&Math.hypot(e.clientX-touchDown.x,e.clientY-touchDown.y)>12)resetTouch();
+}
+function onUp(e){
+    const down=touchDown;touchDown=null;
+    if(down){
+        const time=performance.now();
+        if(e.pointerType==='touch'&&e.isPrimary!==false&&e.pointerId===down.pointer&&down.mes.isConnected&&touchHeader(e.target)===down.mes&&time-down.time<=350&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=12){
+            touchClick={mes:down.mes,x:e.clientX,y:e.clientY,time};
+        }else resetTouch();
+    }
+    if(!e.target.closest?.('.ck-pencil,.pd-selection-bubble'))scheduleSelection();
+}
+function finishTouchClick(e){
+    if(!touchClick)return;
+    const tap=touchClick;touchClick=null;
+    if(!settings.mobileDoubleTap||!tap.mes.isConnected||touchHeader(e.target)!==tap.mes||performance.now()-tap.time>500||activeSelection()){resetTouch();return;}
+    const previous=firstTap;
+    if(previous?.mes===tap.mes&&tap.time-previous.time<=450&&Math.hypot(tap.x-previous.x,tap.y-previous.y)<=36){
+        resetTouch();
+        // Open only after the second native click arrives. Mounting a menu under
+        // a still-pressed finger can select its text or retarget a synthetic click.
+        const target=targetFor(tap.mes);
+        if(target&&openMenu(target,tap.x,tap.y))e.preventDefault();
+    }else firstTap=tap;
 }
 function selectionInfo(){
     if(!settings.selectionEdit||aliasOn||blocked()||popup)return null;
@@ -1654,7 +1694,7 @@ function mountSettings(){
     const group=label=>{const section=node('section','ck-settings-group');section.append(node('div','ck-settings-title',label));content.append(section);return section;};
     const opening=group(tr('Open menu','메뉴 열기'));
     checkbox(opening,tr('Right-click menu','우클릭 메뉴'),settings.contextMenu,'contextMenu');
-    checkbox(opening,tr('Mobile long press','모바일 길게 누르기'),settings.longPress,'longPress');
+    checkbox(opening,tr('Mobile double tap','모바일 더블탭'),settings.mobileDoubleTap,'mobileDoubleTap');
     const info=group(tr('Chat information','채팅 정보 표시')),grid=node('div','ck-info-grid');info.append(grid);
     for(const [key,en,kr] of chatInfoFields)checkbox(grid,tr(en,kr),settings.chatInfo[key],key);
     checkbox(info,tr('Show information labels','정보 제목 함께 표시'),settings.chatInfo.labels,'labels');
@@ -1678,7 +1718,7 @@ function mountSettings(){
     content.addEventListener('change',e=>{
         const key=e.target.dataset?.ckSetting,v=e.target.checked;
         if(key==='contextMenu'){settings.contextMenu=v;closeAll();}
-        else if(key==='longPress'){settings.longPress=v;cancelHold();}
+        else if(key==='mobileDoubleTap'){settings.mobileDoubleTap=v;updateMobileGesture();removePopup();}
         else if(key==='selectionEdit'){settings.selectionEdit=v;clearLocalSelection();if(!v)discardRewrite();}
         else if(Object.hasOwn(settings.chatInfo,key)){settings.chatInfo[key]=v;removePopup();}
         else if(key?.startsWith('menu.')&&Object.hasOwn(settings.menu,key.slice(5))){settings.menu[key.slice(5)]=v;removePopup();}
@@ -1689,32 +1729,33 @@ function mountSettings(){
 function boot(){
     globalThis[INSTANCE]?.dispose?.();
     settings=settingsWithDefaults(extension_settings[NS]);extension_settings[NS]=settings;
-    mountSettings();
+    mountSettings();updateMobileGesture();
     listen(document,'contextmenu',onContext);
     listen(document,'click',e=>{
+        finishTouchClick(e);
         const toggle=e.target.closest?.('.pd-message-translate-btn');
         if(toggle){const target=targetFor(findMessage(toggle));if(target)queueOverlay(target.index);}
     });
     listen(document,'pointerdown',onDown);
-    listen(document,'pointermove',e=>{if(hold&&Math.hypot(e.clientX-hold.x,e.clientY-hold.y)>10)cancelHold();},{passive:true});
-    listen(document,'pointerup',e=>{cancelHold();if(!e.target.closest?.('.ck-pencil,.pd-selection-bubble'))scheduleSelection();});
-    listen(document,'pointercancel',cancelHold);
+    listen(document,'pointermove',onMove,{passive:true});
+    listen(document,'pointerup',onUp);
+    listen(document,'pointercancel',resetTouch);
     listen(document,'selectionchange',scheduleSelection);
     listen(document,'keydown',e=>{scrollEpoch++;if(e.key==='Escape')closeAll();});
-    listen(document,'wheel',()=>scrollEpoch++,{passive:true,capture:true});
+    listen(document,'wheel',()=>{scrollEpoch++;resetTouch();},{passive:true,capture:true});
     listen(document,'touchmove',()=>scrollEpoch++,{passive:true,capture:true});
     listen(window,'resize',repositionPopup,{passive:true});
-    listen(window,'scroll',clearSelection,{passive:true,capture:true});
+    listen(window,'scroll',()=>{resetTouch();clearSelection();},{passive:true,capture:true});
     if(window.visualViewport){listen(window.visualViewport,'resize',repositionPopup,{passive:true});listen(window.visualViewport,'scroll',repositionPopup,{passive:true});}
-    bindHost('CHAT_CHANGED',()=>{closeAll();cancelHold();restoreMask();aliasOn=false;history.clear();clearOverlayQueue();queueMountedOverlays();});
-    bindHost('MESSAGE_EDITED',idx=>{const msg=ctx().chat[Number(idx)];if(msg&&msg!==ownEdit)history.drop(msg);});
-    bindHost('MESSAGE_SWIPE_DELETED',()=>history.clear());
+    bindHost('CHAT_CHANGED',()=>{closeAll();restoreMask();aliasOn=false;history.clear();clearOverlayQueue();queueMountedOverlays();});
+    bindHost('MESSAGE_EDITED',idx=>{resetTouch();const msg=ctx().chat[Number(idx)];if(msg&&msg!==ownEdit)history.drop(msg);});
+    bindHost('MESSAGE_SWIPE_DELETED',()=>{resetTouch();history.clear();});
     for(const name of ['MESSAGE_RECEIVED','USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED']){
-        bindHost(name,(idx)=>{clearSelection();const id=Number(idx?.messageId??idx);if(name==='MORE_MESSAGES_LOADED')queueMountedOverlays();else if(Number.isInteger(id))queueOverlay(id);if(aliasOn){const n=Number(idx?.messageId??idx);if(Number.isInteger(n))applyMask(document.querySelector('#chat .mes[mesid="'+n+'"]'));else if(name==='MORE_MESSAGES_LOADED')applyMaskVisible();}});
+        bindHost(name,(idx)=>{resetTouch();clearSelection();const id=Number(idx?.messageId??idx);if(name==='MORE_MESSAGES_LOADED')queueMountedOverlays();else if(Number.isInteger(id))queueOverlay(id);if(aliasOn){const n=Number(idx?.messageId??idx);if(Number.isInteger(n))applyMask(document.querySelector('#chat .mes[mesid="'+n+'"]'));else if(name==='MORE_MESSAGES_LOADED')applyMaskVisible();}});
     }
     bindHost('MESSAGE_DELETED',()=>{closeAll();history.prune(ctx().chat);clearOverlayQueue();queueMountedOverlays();if(aliasOn)for(const text of masking.keys())if(!text.isConnected)masking.delete(text);});
     queueMountedOverlays();
     globalThis[CK_SYNC]=onPhraseSelectionReady;
-    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();removePopup();clearLocalSelection();cancelHold();restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
+    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();removePopup();clearLocalSelection();resetTouch();document.documentElement.classList.remove('ck-mobile-double-tap');restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
