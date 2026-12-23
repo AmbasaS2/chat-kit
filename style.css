@@ -135,9 +135,10 @@
 .ck-rewrite-status .ck-task-label { min-width:0; overflow-wrap:anywhere; }
 .ck-rewrite-status .ck-button,.ck-rewrite-status .ck-close { flex:none; }
 
-/* Touch gestures are limited to message headers and Kit's own menu chrome.
-   Do not disable native selection on message bodies or editable fields. */
+/* Blank message areas also support double taps without changing native text
+   selection. Manipulation disables the browser's double-tap zoom, not pan/pinch. */
 @media (any-pointer:coarse) {
+    .ck-mobile-double-tap #chat .mes[mesid] { touch-action:manipulation; }
     .ck-mobile-double-tap #chat .mes[mesid] > .mes_block > .ch_name,
     .ck-mobile-double-tap #chat .mes[mesid] > .mes_block > .ch_name :is(.name_text,.timestamp),
     .ck-mobile-double-tap #chat .mes[mesid] > :is(.ch_name,.name_text,.timestamp) {

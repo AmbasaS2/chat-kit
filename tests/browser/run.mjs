@@ -84,8 +84,66 @@ try{
             await p.evaluate(()=>window.dispatchEvent(new Event('scroll')));await header.tap();await absent();
             await p.evaluate(()=>fixtureEmit('MESSAGE_SWIPED',1));await header.tap();await absent();
             await p.keyboard.press('Escape');
-            // Native body interactions never open the Kit menu.
-            await body.tap();await body.tap();await absent();
+            // Blank message padding, trailing space, and paragraph gaps may open
+            // the menu; rendered text and links still belong to native selection.
+            await body.evaluate(e=>{
+                e.innerHTML='<p style="margin:12px 0 22px;line-height:1.5">Short <b>bold</b> line.</p><p style="margin:22px 0 12px">Second <em>paragraph</em> <a href="#fixture">link</a>.</p><p style="margin:12px 0"><br></p>';
+            });
+            await body.scrollIntoViewIfNeeded();
+            const points=await body.evaluate(e=>{
+                const [a,b,c]=e.querySelectorAll('p'),ar=a.getBoundingClientRect(),br=b.getBoundingClientRect(),cr=c.getBoundingClientRect(),outer=e.closest('.mes').getBoundingClientRect();
+                const textPoint=n=>{const r=document.createRange();r.setStart(n,1);r.setEnd(n,2);const rect=r.getBoundingClientRect();return [(rect.left+rect.right)/2,(rect.top+rect.bottom)/2];};
+                const end=document.createRange();end.setStart(a.lastChild,a.lastChild.length-1);end.setEnd(a.lastChild,a.lastChild.length);
+                const er=end.getBoundingClientRect();
+                return {word:textPoint(a.firstChild),bold:textPoint(a.querySelector('b').firstChild),link:textPoint(b.querySelector('a').firstChild),
+                    endWord:[(er.left+er.right)/2,(er.top+er.bottom)/2],nearEnd:[er.right+14,(er.top+er.bottom)/2],
+                    trailing:[ar.right-10,(ar.top+ar.bottom)/2],gap:[ar.left+12,(ar.bottom+br.top)/2],
+                    empty:[cr.right-12,(cr.top+cr.bottom)/2],padding:[outer.left+4,(ar.top+ar.bottom)/2]};
+            });
+            await p.evaluate(()=>{
+                window.fixtureCaretReads=0;
+                const caret=document.caretRangeFromPoint.bind(document);
+                document.caretRangeFromPoint=(x,y)=>{fixtureCaretReads++;return caret(x,y);};
+            });
+            const pointTap=point=>p.touchscreen.tap(...point);
+            const fresh=async()=>{await p.keyboard.press('Escape');await p.evaluate(()=>getSelection()?.removeAllRanges());};
+            const doublePoint=async(point,opens)=>{
+                await fresh();
+                const before=await p.evaluate(()=>fixtureCaretReads);
+                await pointTap(point);await absent();
+                assert.equal(await p.evaluate(()=>fixtureCaretReads),before,'single tap must not inspect text layout');
+                await pointTap(point);
+                if(opens){
+                    await p.locator('.ck-menu').waitFor({timeout:2000});await fit('.ck-menu');
+                    assert.equal(await p.evaluate(()=>String(getSelection())), '');
+                }else await absent();
+            };
+            await doublePoint(points.word,false);
+            await doublePoint(points.bold,false);
+            await fresh();await pointTap(points.endWord);await pointTap(points.nearEnd);await absent();
+            await fresh();await pointTap(points.nearEnd);await pointTap(points.endWord);await absent();
+            await doublePoint(points.trailing,true);
+            await doublePoint(points.gap,true);
+            await doublePoint(points.empty,true);
+            await doublePoint(points.padding,true);
+            // Existing selection must win over even a verified blank double tap.
+            await fresh();
+            await p.evaluate(()=>{
+                const n=document.querySelector('[mesid="1"] .mes_text b').firstChild,r=document.createRange();r.selectNodeContents(n);
+                const sel=getSelection();sel.removeAllRanges();sel.addRange(r);
+            });
+            assert.notEqual(await p.evaluate(()=>getComputedStyle(document.querySelector('[mesid="1"] .mes_text')).userSelect),'none');
+            for(let i=0;i<2;i++){
+                const init={pointerType:'touch',pointerId:6,isPrimary:true,clientX:points.gap[0],clientY:points.gap[1]};
+                await body.dispatchEvent('pointerdown',init);await body.dispatchEvent('pointerup',init);await body.dispatchEvent('click');
+            }
+            await absent();assert.equal(await p.evaluate(()=>String(getSelection())),'bold');
+            await fresh();
+            // A link receives its own click, not the contextual menu.
+            await body.locator('a').evaluate(a=>a.addEventListener('click',e=>e.preventDefault()));
+            await doublePoint(points.link,false);
+            await fresh();
+            await p.evaluate(()=>fixtureRender());
             await p.evaluate(()=>getSelection()?.removeAllRanges());
             // Translation/action buttons in the message header are excluded.
             await p.evaluate(()=>{
@@ -103,6 +161,8 @@ try{
             assert.equal(await p.locator('html').evaluate(e=>e.classList.contains('ck-mobile-double-tap')),false);
             await p.locator('#ck-settings .inline-drawer-header').click();
             await header.tap();await header.tap();await absent();
+            const blank=await body.evaluate(e=>{const r=e.getBoundingClientRect();return [r.right-8,(r.top+r.bottom)/2];});
+            await pointTap(blank);await pointTap(blank);await absent();
             await menu(1);await p.keyboard.press('Escape');
             await set('mobileDoubleTap',true);await set('contextMenu',false);
             await p.locator('#ck-settings .inline-drawer-header').click();

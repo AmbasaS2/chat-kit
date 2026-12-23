@@ -1026,10 +1026,40 @@ function updateMobileGesture(){
     document.documentElement.classList.toggle('ck-mobile-double-tap',settings.mobileDoubleTap);
     resetTouch();
 }
-function touchHeader(target){
-    if(ignored(target)||target?.closest?.('.mes_text,.mes_reasoning,.mes_reasoning_details,.mes_button,.menu_button,[role=button],.pd-dialog,.pd-modal-backdrop'))return null;
-    const header=target?.closest?.('.ch_name,.name_text,.timestamp');
-    return header?findMessage(header):null;
+function touchMessage(target){
+    if(ignored(target)||target?.closest?.('.mes_reasoning,.mes_reasoning_details,.mes_button,.menu_button,[role=button],.pd-dialog,.pd-modal-backdrop,label,img,video,audio,canvas,svg,iframe,object,embed,pre,code,[contenteditable=true]'))return null;
+    const mes=findMessage(target);
+    if(!mes)return null;
+    return target===mes||target.matches('.mes_block')||target.closest('.ch_name,.name_text,.timestamp,.mes_text')?mes:null;
+}
+function blankTap(mes,x,y){
+    // Only a confirmed double tap reaches layout hit-testing. A single tap,
+    // selection drag, scrolling and chat rendering never inspect text geometry.
+    const hit=document.elementFromPoint(x,y);
+    if(touchMessage(hit)!==mes)return false;
+    const body=hit.closest('.mes_text');
+    if(!body)return true; // already-allowed header or empty message/card padding
+    const caret=document.caretRangeFromPoint?.(x,y);
+    const pos=caret?null:document.caretPositionFromPoint?.(x,y);
+    const text=caret?.startContainer??pos?.offsetNode,offset=caret?.startOffset??pos?.offset;
+    if(!text||!body.contains(text))return false;
+    // Empty leaf/line break is unambiguously blank; otherwise an element
+    // boundary without a measurable nearby text run is ambiguous.
+    if(text.nodeType!==Node.TEXT_NODE)return text===hit&&(!hit.childNodes.length||hit.childNodes.length===1&&hit.firstChild.nodeName==='BR');
+    if(!hit.contains(text)||!text.length||!Number.isInteger(offset)||offset<0||offset>text.length)return false;
+    const range=document.createRange();
+    // The caret API snaps to the nearest insertion point, even in trailing
+    // whitespace. Measure only the adjacent characters, never the full message.
+    range.setStart(text,Math.max(0,offset-1));
+    range.setEnd(text,Math.min(text.length,offset+1));
+    let measured=false;
+    for(const rect of range.getClientRects()){
+        if(!rect.width||!rect.height)continue;
+        measured=true;
+        // Be conservative at glyph boundaries to leave native word selection alone.
+        if(x>=rect.left-3&&x<=rect.right+3&&y>=rect.top-2&&y<=rect.bottom+2)return false;
+    }
+    return measured;
 }
 function onDown(e){
     scrollEpoch++;
@@ -1039,7 +1069,7 @@ function onDown(e){
     if(rewriteTask&&e.target.closest?.('.ck-rewrite-status')){resetTouch();return;}
     if(popup&&!popup.contains(e.target))removePopup();
     if(lastPointerType!=='touch'||e.isPrimary===false||!settings.mobileDoubleTap){resetTouch();return;}
-    const mes=touchHeader(e.target);
+    const mes=touchMessage(e.target);
     if(!mes){resetTouch();return;}
     if(firstTap?.mes!==mes)firstTap=null;
     touchDown={mes,pointer:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now()};
@@ -1051,7 +1081,7 @@ function onUp(e){
     const down=touchDown;touchDown=null;
     if(down){
         const time=performance.now();
-        if(e.pointerType==='touch'&&e.isPrimary!==false&&e.pointerId===down.pointer&&down.mes.isConnected&&touchHeader(e.target)===down.mes&&time-down.time<=350&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=12){
+        if(e.pointerType==='touch'&&e.isPrimary!==false&&e.pointerId===down.pointer&&down.mes.isConnected&&touchMessage(e.target)===down.mes&&time-down.time<=350&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=12){
             touchClick={mes:down.mes,x:e.clientX,y:e.clientY,time};
         }else resetTouch();
     }
@@ -1060,12 +1090,13 @@ function onUp(e){
 function finishTouchClick(e){
     if(!touchClick)return;
     const tap=touchClick;touchClick=null;
-    if(!settings.mobileDoubleTap||!tap.mes.isConnected||touchHeader(e.target)!==tap.mes||performance.now()-tap.time>500||activeSelection()){resetTouch();return;}
+    if(!settings.mobileDoubleTap||!tap.mes.isConnected||touchMessage(e.target)!==tap.mes||performance.now()-tap.time>500||activeSelection()){resetTouch();return;}
     const previous=firstTap;
     if(previous?.mes===tap.mes&&tap.time-previous.time<=450&&Math.hypot(tap.x-previous.x,tap.y-previous.y)<=36){
         resetTouch();
         // Open only after the second native click arrives. Mounting a menu under
         // a still-pressed finger can select its text or retarget a synthetic click.
+        if(!blankTap(tap.mes,previous.x,previous.y)||!blankTap(tap.mes,tap.x,tap.y))return;
         const target=targetFor(tap.mes);
         if(target&&openMenu(target,tap.x,tap.y))e.preventDefault();
     }else firstTap=tap;
