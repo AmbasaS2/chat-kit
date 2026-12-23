@@ -31,7 +31,7 @@ Deleting chat messages does not delete separate lorebooks or memory records. Bac
 
 ## Edit selected text
 
-Select text within a single message and press the pencil. Phrase Desk 1.6.68 or newer places the pencil together with Aa; Chat Kit also works independently. The editor wraps long text and stays inside the visible viewport.
+Select text within a single message and press the pencil. Phrase Desk 1.6.68 or newer places the pencil together with Aa; Chat Kit also works independently. The editor wraps long text and centers in the visible viewport. Clearing the original field removes only that selected range, including complete inline emphasis. To delete the entire message, use the message menu.
 
 For a translated selection, Chat Kit uses exact source-verified translation units where available. A verified single unit can be edited on both sides with Phrase Desk 1.6.67+. Multiple or partial aligned units show the translation for reference while you edit the original. If a previous translation has no reliable alignment, the same compact editor shows the selected text and the original; select the corresponding source range yourself, then edit it. Chat Kit never guesses a translation's source. Keep existing structural markup. Retranslation is an explicit optional request.
 
@@ -62,7 +62,7 @@ PC에서는 메시지를 우클릭하고 모바일에서는 메시지 헤더나 
 
 ## 문장 수정
 
-드래그한 구간의 연필 버튼을 누릅니다. Phrase Desk 1.6.68 이상에서는 Aa와 연필을 동시에 표시합니다. 원문과 번역문의 대응 정보가 있는 경우 정확한 범위를 표시합니다. 검증된 단일 번역 단위는 프데 1.6.67 이상에서 양쪽을 수정할 수 있습니다. 여러 단위의 번역문은 참고용으로 표시합니다. 대응 정보가 없는 과거 번역문은 선택한 문장과 원문을 표시하며, 원문에서 직접 수정할 범위를 선택할 수 있습니다. 자동 재번역 요청은 보내지 않습니다.
+드래그한 구간의 연필 버튼을 누릅니다. 수정창은 화면 가운데에 표시됩니다. 원문 칸을 비워 저장하면 선택한 범위만 삭제됩니다. 완전한 강조 서식도 함께 삭제하며 메시지 전체 삭제는 메시지 메뉴에서 실행합니다. Phrase Desk 1.6.68 이상에서는 Aa와 연필을 동시에 표시합니다. 원문과 번역문의 대응 정보가 있는 경우 정확한 범위를 표시합니다. 검증된 단일 번역 단위는 프데 1.6.67 이상에서 양쪽을 수정할 수 있습니다. 여러 단위의 번역문은 참고용으로 표시합니다. 대응 정보가 없는 과거 번역문은 선택한 문장과 원문을 표시하며, 원문에서 직접 수정할 범위를 선택할 수 있습니다. 자동 재번역 요청은 보내지 않습니다.
 
 확장 설정에는 우클릭, 모바일 길게 누르기, 드래그 수정 버튼 스위치만 둡니다.
 

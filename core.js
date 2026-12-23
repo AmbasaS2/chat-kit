@@ -106,8 +106,39 @@ function structure(text) {
 export function compatibleMarkup(before, after) {
     return JSON.stringify(structure(before))===JSON.stringify(structure(after));
 }
-export function replaceSpan(source, span, replacement) {
-    if(!span || source.slice(span.start,span.end)!==span.text || !compatibleMarkup(span.text,replacement)) return null;
+const inlineEmphasis=token=>/^(?:\*{1,3}|_{1,3}|~~)$/.test(token);
+function balancedInlineEmphasis(text){
+    const stack=[];
+    for(const token of structure(text)){
+        // Only balanced inline emphasis is eligible for removal. HTML, links,
+        // code fences, template/translation placeholders stay protected.
+        if(!inlineEmphasis(token))return false;
+        if(stack.at(-1)===token)stack.pop();
+        else if(stack.includes(token))return false;
+        else stack.push(token);
+    }
+    return stack.length===0;
+}
+function removeSelectedSpan(source,span){
+    if(!balancedInlineEmphasis(span.text))return null;
+    let left=source.slice(0,span.start),right=source.slice(span.end);
+    // Removing the entire content of an emphasized word/sentence must not
+    // leave an empty delimiter pair. Only remove the immediately enclosing
+    // matching inline markers, never neighboring words or structural tags.
+    const l=left.match(/(\*+|_+|~+)$/)?.[0],r=right.match(/^(\*+|_+|~+)/)?.[0];
+    if(l&&r&&l===r&&inlineEmphasis(l)){
+        const before=left.slice(0,-l.length),after=right.slice(r.length);
+        const escapes=before.match(/\\+$/)?.[0]?.length||0;
+        const intraword=l.startsWith('_')&&/[\p{L}\p{N}]$/u.test(before)&&/^[\p{L}\p{N}]/u.test(after);
+        if(escapes%2===0&&!intraword){left=before;right=after;}
+        else return null;
+    }else if(l&&r&&l[0]===r[0])return null; // do not merge mismatched delimiter runs
+    return left+right;
+}
+export function replaceSpan(source,span,replacement){
+    if(!span||source.slice(span.start,span.end)!==span.text)return null;
+    if(replacement==='')return removeSelectedSpan(source,span);
+    if(!compatibleMarkup(span.text,replacement))return null;
     return source.slice(0,span.start)+replacement+source.slice(span.end);
 }
 export function activeCanonical(msg) {

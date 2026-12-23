@@ -46,7 +46,7 @@ function place(el,x,y){
     if(el===popup)popupAnchor={x,y};
 }
 function repositionPopup(){
-    if(popup&&popupAnchor)place(popup,popupAnchor.x,popupAnchor.y);
+    if(popup&&popupAnchor){if(popupAnchor.center)placeEditor(popup);else place(popup,popupAnchor.x,popupAnchor.y);}
     clearSelection();
 }
 function makePopup(cls='ck-menu'){
@@ -260,19 +260,27 @@ function showPencil(pdOverride){
     }
     // Reuse the exact selection control; do not tear down and repaint it.
     selectionJob=job;
-    pencil.classList.remove('ck-paired-pencil','ck-paired-right');pencil.style.height='';
+    pencil.classList.remove('ck-paired-pencil','ck-paired-right');
+    for(const name of ['width','height','bg','ink','radius','shadow'])pencil.style.removeProperty('--ck-pencil-'+name);
     if(pd?.isConnected){
-        const r=pd.getBoundingClientRect(),v=viewport(),width=pencil.offsetWidth;
-        if(r.width&&r.height&&r.right+width<=v.left+v.width-8){
-            pairedBubble=pd;pd.classList.add('ck-paired','ck-paired-right');pencil.classList.add('ck-paired-pencil','ck-paired-right');pencil.style.height=r.height+'px';
-            place(pencil,r.right-1,r.top);return;
+        const r=pd.getBoundingClientRect(),v=viewport(),gap=3;
+        if(r.width&&r.height){
+            // Match Aa's rendered theme and size once, without restyling Aa or
+            // watching for changes. Independent compact buttons remain legible.
+            const style=getComputedStyle(pd);
+            pencil.style.setProperty('--ck-pencil-width',r.width+'px');
+            pencil.style.setProperty('--ck-pencil-height',r.height+'px');
+            pencil.style.setProperty('--ck-pencil-bg',style.background);
+            pencil.style.setProperty('--ck-pencil-ink',style.color);
+            pencil.style.setProperty('--ck-pencil-radius',style.borderRadius);
+            pencil.style.setProperty('--ck-pencil-shadow',style.boxShadow);
+            const width=r.width;
+            pairedBubble=pd;pd.classList.remove('ck-paired','ck-paired-right');
+            pencil.classList.add('ck-paired-pencil');
+            if(r.right+gap+width<=v.left+v.width-8){place(pencil,r.right+gap,r.top);return;}
+            if(r.left-gap-width>=v.left+8){place(pencil,r.left-gap-width,r.top);return;}
+            place(pencil,r.right-width,r.bottom+gap);return;
         }
-        if(r.width&&r.height&&r.left-width>=v.left+8){
-            pairedBubble=pd;pd.classList.remove('ck-paired-right');pd.classList.add('ck-paired');pencil.classList.add('ck-paired-pencil');pencil.style.height=r.height+'px';
-            place(pencil,r.left-width+1,r.top);return;
-        }
-        pd.classList.remove('ck-paired','ck-paired-right');pairedBubble=null;
-        if(r.width&&r.height){place(pencil,r.right-width,r.top+r.height+3);return;}
     }
     place(pencil,job.rect.right-pencil.offsetWidth,job.rect.bottom+6);
 }
@@ -304,9 +312,11 @@ function openEditor(job){
     const actions=node('div','ck-actions');
     actions.append(button(tr('Cancel','취소'),removePopup),button(tr('Save','저장'),async()=>{
         if(!current(scope(),job.target)||blocked()){removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
-        const next=replaceSpan(job.target.source,job.span,orig.value);
-        if(next==null||!next.trim()){return notify(tr('The edit would change protected formatting or empty the message.','보호된 서식이 변경되거나 메시지가 비게 됩니다.'),'warning');}
-        const translationChanged=canPair&&translated.value!==job.span.translation;
+        const deleting=!orig.value.trim();
+        const next=replaceSpan(job.target.source,job.span,deleting?'':orig.value);
+        if(next==null)return notify(tr('Keep protected formatting, or select a complete formatted span.','서식이 보호된 구간입니다. 서식을 유지하거나 완전한 강조 구간을 선택해 주세요.'),'warning');
+        if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
+        const translationChanged=!deleting&&canPair&&translated.value!==job.span.translation;
         if(next===job.target.source&&!translationChanged){removePopup();return;}
         let paired=null;
         if(translationChanged){
@@ -342,22 +352,24 @@ function openEditor(job){
             });
         }catch{notify(errorText(),'error');}
     }));el.append(actions);
-    placeEditor(el,job.rect);
+    placeEditor(el);
 }
-function placeEditor(el,rect){
-    const v=viewport(),w=Math.min(380,v.width-16);
+function placeEditor(el){
+    const v=viewport();
     el.style.setProperty('--ck-max-width',Math.max(0,v.width-16)+'px');
     el.style.setProperty('--ck-max-height',Math.max(0,v.height-16)+'px');
-    place(el,rect.right-w,rect.bottom+el.offsetHeight+6<=v.top+v.height-8?rect.bottom+6:rect.top-el.offsetHeight-6);
+    const r=el.getBoundingClientRect();
+    place(el,v.left+(v.width-r.width)/2,v.top+(v.height-r.height)/2);
+    if(el===popup)popupAnchor={center:true};
 }
 function openManualEditor(job){
     if(!current(scope(),job.target))return;
     getSelection()?.removeAllRanges();
-    const el=makePopup('ck-editor ck-dialog');
+    const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
     const selected=node('div','ck-reference',job.text);
     field(el,tr('Selected text','선택한 문장'),selected);
-    el.append(node('p','ck-hint',tr('The original cannot be matched exactly. Select the corresponding part of the original below.','자동 대응 정보가 없습니다. 아래 원문에서 수정할 구간을 선택해 주세요.')));
+    el.append(node('p','ck-hint',tr('The selected text could not be located in the original. Select the part to edit below.','선택한 문장의 원문 위치를 찾지 못했습니다. 아래 원문에서 바꿀 부분을 선택해 주세요.')));
     const source=node('textarea','text_pole ck-text ck-original-picker');source.value=job.target.source;source.rows=6;source.readOnly=true;source.wrap='soft';
     field(el,tr('Original','원문'),source);
     const next=button(tr('Edit selection','선택 구간 수정'),()=>{
@@ -365,7 +377,7 @@ function openManualEditor(job){
         if(!span)return notify(tr('Select the text to edit.','수정할 원문을 선택해 주세요.'),'warning');
         openEditor({...job,span:{...span,translation:job.text,unitIndex:null,manual:true}});
     });
-    const actions=node('div','ck-actions');actions.append(button(tr('Cancel','취소'),removePopup),next);el.append(actions);placeEditor(el,job.rect);
+    const actions=node('div','ck-actions');actions.append(button(tr('Cancel','취소'),removePopup),next);el.append(actions);placeEditor(el);
 }
 function field(parent,label,input){const e=node('label','ck-label');e.append(node('span','ck-label-text',label),input);parent.append(e);return input;}
 function checkbox(parent,label,value,fn){const e=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=!!value;input.addEventListener('change',()=>{fn(input.checked);saveSettings();});e.append(input,node('span','',label));parent.append(e);return input;}

@@ -90,3 +90,18 @@ test('verified partial translation anchors and smart quotes',()=>{
     const hit=selectionEdit(msg,'"방이 조용했다."');
     assert.equal(hit.text,'The room was quiet.');assert.equal(hit.unitIndex,null);
 });
+
+test('clearing a selected range removes complete emphasis but guards structural markup',()=>{
+    const raw='Before *a quiet moment.* After.';
+    const span=originalSpan(raw,'*a quiet moment.*');
+    assert.equal(replaceSpan(raw,span,''),'Before  After.');
+    const inside='The **blue** sky.';
+    assert.equal(replaceSpan(inside,originalSpan(inside,'blue'),''),'The  sky.');
+    const nested='Before **a *quiet* moment** after.';
+    assert.equal(replaceSpan(nested,originalSpan(nested,'**a *quiet* moment**'),''),'Before  after.');
+    assert.equal(replaceSpan(raw,originalSpan(raw,'*a quiet'),''),null);
+    const html='Before <b>quiet</b> after.';
+    assert.equal(replaceSpan(html,originalSpan(html,'<b>quiet</b>'),''),null);
+    const code='Before `quiet` after.';
+    assert.equal(replaceSpan(code,originalSpan(code,'`quiet`'),''),null);
+});

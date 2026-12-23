@@ -27,9 +27,18 @@ try{
         await p.locator('#ck-settings').waitFor();
         assert.equal(await p.locator('#ck-settings input').count(),3);
         assert.equal(await p.locator('#ck-settings .ck-guide').count(),0);
+        await p.locator('#ck-settings .inline-drawer-header').click();
+        const checks=await p.locator('#ck-settings .ck-check').evaluateAll(rows=>rows.map(row=>{
+            const a=row.querySelector('input').getBoundingClientRect(),b=row.querySelector('span').getBoundingClientRect();
+            return {height:row.getBoundingClientRect().height,gap:b.left-a.right,top:a.top};
+        }));
+        assert(checks.every(c=>c.height>=25&&c.gap>=0&&c.gap<=5));
+        assert(checks[1].top-checks[0].top>=25);
+        await p.locator('#ck-settings .inline-drawer-header').click();
         assert.equal(await p.locator('#nonQRFormItems').innerText(),'Composer');
         const menu=async idx=>{await p.evaluate(()=>getSelection()?.removeAllRanges());await p.locator('[mesid="'+idx+'"] .name_text').click({button:'right'});await p.locator('.ck-menu').waitFor();};
         const fit=async selector=>{const box=await p.locator(selector).boundingBox();assert(box.x>=0&&box.x+box.width<=width+1);assert(box.y>=0&&box.y+box.height<=741);};
+        const centered=async()=>{await fit('.ck-editor');const r=await p.locator('.ck-editor').boundingBox();assert(Math.abs(r.x+r.width/2-width/2)<2);assert(Math.abs(r.y+r.height/2-370)<2);};
         if(width===360){
             const header=p.locator('[mesid="1"] .name_text');await header.dispatchEvent('pointerdown',{pointerType:'touch',pointerId:1,clientX:120,clientY:130});
             await p.locator('.ck-menu').waitFor();await header.dispatchEvent('pointerup',{pointerType:'touch',pointerId:1});
@@ -56,9 +65,22 @@ try{
             globalThis[Symbol.for('chat-kit.selection-ready.v1')](pd);
             return !!document.querySelector('.ck-paired-pencil');
         }),true);
-        await p.locator('.ck-pencil').click();await p.locator('.ck-editor').waitFor();
+        const pdButton=p.locator('.pd-selection-bubble'),pen=p.locator('.ck-pencil');
+        const [pdBox,penBox]=await Promise.all([pdButton.boundingBox(),pen.boundingBox()]);
+        assert.equal(pdBox.width,penBox.width);assert.equal(pdBox.height,penBox.height);
+        assert(Math.abs(pdBox.y-penBox.y)<2);assert(Math.abs(penBox.x-pdBox.x-pdBox.width-3)<2);
+        const styleOf=async el=>el.evaluate(e=>{const s=getComputedStyle(e);return [s.backgroundColor,s.color,s.borderRadius,s.borderTopWidth,s.boxShadow];});
+        assert.deepEqual(await styleOf(pdButton),await styleOf(pen));
+        assert.equal(await pdButton.evaluate(e=>e.classList.contains('ck-paired')),false);
+        await pen.click();await p.locator('.ck-editor').waitFor();await centered();
         assert.equal(await p.locator('.ck-editor textarea').inputValue(),'blue');
         await p.locator('.ck-editor textarea').fill('silver');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
+        await p.evaluate(()=>{
+            const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('[mesid="0"] b'));s.removeAllRanges();s.addRange(r);
+            globalThis[Symbol.for('chat-kit.selection-ready.v1')](document.querySelector('.pd-selection-bubble'));
+        });
+        await p.locator('.ck-pencil').click();await p.locator('.ck-editor textarea').fill('');await p.getByRole('button',{name:'저장',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[0].mes==='The  sky.');
         await p.evaluate(()=>document.querySelector('.pd-selection-bubble')?.remove());
         // Legacy/unmapped translated text opens manual source selection instead of failing.
         await p.evaluate(()=>{
@@ -66,11 +88,11 @@ try{
             globalThis[Symbol.for('chat-kit.selection-ready.v1')](null);
         });
         await p.locator('.ck-pencil').click();await p.locator('.ck-original-picker').waitFor();
-        await fit('.ck-editor');
+        await centered();
         const style=await p.locator('.ck-original-picker').evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
         assert.deepEqual(style,['pre-wrap','anywhere']);
         await p.locator('.ck-original-picker').evaluate(e=>e.setSelectionRange(0,15));
-        await p.getByRole('button',{name:'선택 구간 수정',exact:true}).click();
+        await p.getByRole('button',{name:'선택 구간 수정',exact:true}).click();await centered();
         assert.equal(await p.locator('.ck-editor textarea').first().inputValue(),'The stars rose.');
         await p.locator('.ck-editor textarea').first().fill('The sun rose.');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
         await menu(2);await p.getByRole('button',{name:'이 메시지만 삭제',exact:true}).click();await p.getByRole('button',{name:'삭제',exact:true}).click();await p.waitForFunction(()=>fixtureChat.length===3);
