@@ -46,7 +46,7 @@ try{
         await menu(1);await p.getByRole('button',{name:/이름 가리기/}).click();await p.getByRole('button',{name:'해제',exact:true}).click();
         assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'Alex');
         await menu(1);await p.getByRole('button',{name:'연결 설정',exact:true}).click();await p.getByText('Model A',{exact:true}).waitFor();await fit('.ck-dialog');
-        await p.getByRole('button',{name:/프리셋.*Preset A/}).click();await p.getByText('Preset B',{exact:true}).click();await p.getByText('Preset B',{exact:true}).waitFor();
+        await p.getByRole('button',{name:/프리셋.*Preset A/}).click();await p.getByRole('button',{name:'Preset B',exact:true}).click();await p.locator('.ck-dialog .ck-current').filter({hasText:'Preset B'}).waitFor();
         await p.getByRole('button',{name:'닫기',exact:true}).click();
         // PD's synchronous hook must create the adjacent button in the same JS turn.
         assert.equal(await p.evaluate(()=>{
