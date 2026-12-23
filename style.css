@@ -29,6 +29,7 @@
 .ck-danger { color:var(--SmartThemeWarningColor,#e47d7d)!important; }
 .ck-tail { color:inherit; opacity:.7; font-size:10px; line-height:1.2; flex:none; }
 .ck-dialog { width:380px; padding:11px; }
+.ck-editor { width:520px; padding:13px; }
 .ck-compact-panel { width:276px; padding:9px; }
 .ck-dialog-title { display:flex; align-items:center; gap:5px; font-size:13px; font-weight:600; margin-bottom:8px; min-height:24px; }
 .ck-panel-title { flex:1; min-width:0; overflow-wrap:anywhere; }
@@ -39,9 +40,23 @@
 .ck-label-text { display:block; font-size:11px; opacity:.78; }
 .ck-text,.ck-reference { display:block; width:100%; min-width:0; max-width:100%; white-space:pre-wrap!important; overflow-wrap:anywhere!important; word-break:normal!important; font-size:13px!important; line-height:1.55!important; letter-spacing:normal; margin:0; }
 .ck-text { resize:vertical; min-height:66px; max-height:35dvh; overflow:auto; padding:6px!important; }
-.ck-original-full { min-height:116px; }
-.ck-editor .ck-text:read-only { opacity:1!important; color:var(--ck-ink)!important; background:var(--ck-bg)!important; -webkit-text-fill-color:var(--ck-ink)!important; cursor:text; }
-.ck-editor .ck-text:read-only::selection { background:Highlight; color:HighlightText; }
+/* The editor owns its field material; host textarea rules must not make an
+   editable original or translation look disabled. */
+.ck-popup.ck-editor textarea.ck-text {
+    appearance:none; -webkit-appearance:none;
+    min-height:126px; max-height:38dvh; padding:9px!important;
+    background:var(--ck-bg)!important; color:var(--ck-ink)!important;
+    -webkit-text-fill-color:var(--ck-ink)!important; caret-color:var(--ck-ink);
+    border:1px solid var(--ck-line)!important; border-radius:7px!important;
+    opacity:1!important; filter:none!important; box-shadow:none!important;
+    text-shadow:none!important; cursor:text;
+}
+.ck-popup.ck-editor textarea.ck-text:focus {
+    outline:1px solid color-mix(in srgb,var(--ck-ink) 55%,var(--ck-bg))!important;
+    outline-offset:0;
+}
+.ck-popup.ck-editor textarea.ck-original-full { min-height:150px; }
+.ck-popup.ck-editor textarea.ck-text::selection { background:Highlight; color:HighlightText; -webkit-text-fill-color:HighlightText; }
 .ck-reference { padding:6px 8px; border:1px solid var(--ck-line); border-radius:7px; }
 .ck-close { border:0; background:none; color:inherit; cursor:pointer; width:24px; height:24px; flex:none; padding:0; display:grid; place-items:center; border-radius:6px; margin:0; }
 .ck-close:hover {background:var(--ck-hover);}
@@ -96,4 +111,7 @@
     .ck-dialog { padding:10px; }
     .ck-compact-panel { padding:8px; }
     .ck-text { max-height:32dvh; }
+    .ck-editor { padding:11px; }
+    .ck-popup.ck-editor textarea.ck-text { min-height:108px; max-height:34dvh; }
+    .ck-popup.ck-editor textarea.ck-original-full { min-height:132px; }
 }

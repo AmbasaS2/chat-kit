@@ -86,6 +86,22 @@ try{
         assert.equal(await pen.evaluate(e=>getComputedStyle(e).opacity),'1');
         await pen.click();await p.locator('.ck-editor').waitFor();await centered();
         assert.equal(await p.locator('.ck-editor textarea').inputValue(),'blue');
+        const fieldAppearance=async()=>{
+            const fields=p.locator('.ck-editor textarea');
+            for(const info of await fields.evaluateAll(nodes=>nodes.map(el=>{
+                const s=getComputedStyle(el),dialog=getComputedStyle(el.closest('.ck-editor'));
+                return {opacity:s.opacity,filter:s.filter,bg:s.backgroundColor,ink:s.color,fill:s.webkitTextFillColor,
+                    dialogBg:dialog.backgroundColor,dialogInk:dialog.color,height:el.getBoundingClientRect().height,readonly:el.readOnly};
+            }))){
+                assert.equal(info.opacity,'1');assert.equal(info.filter,'none');assert.equal(info.bg,info.dialogBg);
+                assert.equal(info.ink,info.dialogInk);assert.equal(info.fill,info.dialogInk);assert(info.height>=105);assert(!info.readonly);
+            }
+            const box=await p.locator('.ck-editor').boundingBox();assert(box.width>=Math.min(510,width-17));
+        };
+        await fieldAppearance();
+        await p.evaluate(()=>{document.documentElement.style.setProperty('--SmartThemeBodyColor','#ededed');document.documentElement.style.setProperty('--SmartThemeBlurTintColor','#252525');});
+        await fieldAppearance();
+        await p.evaluate(()=>{document.documentElement.style.removeProperty('--SmartThemeBodyColor');document.documentElement.style.removeProperty('--SmartThemeBlurTintColor');});
         await p.locator('.ck-editor textarea').fill('silver');await p.getByRole('button',{name:'저장',exact:true}).click();await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
         await p.evaluate(()=>{
             const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('[mesid="0"] b'));s.removeAllRanges();s.addRange(r);
@@ -109,7 +125,7 @@ try{
         });await p.locator('.ck-pencil').click();};
         await selectTranslation();
         const original=p.locator('.ck-original-full');
-        await original.waitFor();await centered();
+        await original.waitFor();await centered();await fieldAppearance();
         assert.equal(await original.evaluate(e=>e.readOnly),false);
         const style=await original.evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
         assert.deepEqual(style,['pre-wrap','anywhere']);

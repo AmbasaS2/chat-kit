@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+
+- Expand the responsive editing dialog and apply theme-aware, full-contrast text fields.
+
 ## 1.0.3
 
 - Improve verified selection mapping and direct original editing when alignment is unavailable.

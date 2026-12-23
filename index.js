@@ -557,14 +557,14 @@ function openEditor(job){
     getSelection()?.removeAllRanges();
     const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
-    const orig=node('textarea','text_pole ck-text');orig.rows=3;orig.value=job.span.text;
+    const orig=node('textarea','ck-text');orig.rows=5;orig.value=job.span.text;
     const origLabel=node('label','ck-label',tr('Original','원문'));origLabel.append(orig);el.append(origLabel);
     let translated=null;
     const bridge=globalThis[BRIDGE];
     const canonical=job.span.canonical;
     const canPair=!job.corrected&&!job.view?.patch&&job.span.translation!=null&&job.span.unitIndex!=null&&!canonical?.state?.manualDisplayEdits?.[canonical?.mode]&&typeof bridge?.prepare==='function';
     if(job.span.translation!=null||job.displaySpan){
-        translated=node('textarea','text_pole ck-text');translated.rows=3;translated.value=canPair?job.span.translation:(job.displaySpan?.text??job.span.translation);translated.readOnly=!canPair&&!job.displaySpan;
+        translated=node('textarea','ck-text');translated.rows=5;translated.value=canPair?job.span.translation:(job.displaySpan?.text??job.span.translation);translated.readOnly=!canPair&&!job.displaySpan;
         const label=node('label','ck-label',job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):job.span.manual?tr('Selected text','선택한 문장'):tr('Translation','번역문'));label.append(translated);el.append(label);
         if(translated.readOnly&&!job.span.manual)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
     }
@@ -629,10 +629,10 @@ function openManualEditor(job){
     panelHeader(el,tr('Edit selected text','문장 수정'));
     let translated=null;
     if(job.displaySpan){
-        translated=node('textarea','text_pole ck-text');translated.value=job.displaySpan.text;translated.rows=3;
+        translated=node('textarea','ck-text');translated.value=job.displaySpan.text;translated.rows=5;
         field(el,job.fullDisplay?tr('Full translation','번역문 전체'):tr('Translation','번역문'),translated);
     }
-    const source=node('textarea','text_pole ck-text ck-original-full');source.value=job.target.source;source.rows=6;source.wrap='soft';
+    const source=node('textarea','ck-text ck-original-full');source.value=job.target.source;source.rows=7;source.wrap='soft';
     field(el,tr('Full original (no verified match)','원문 전체 (자동 대응 없음)'),source);
     const actions=node('div','ck-actions');
     actions.append(button(tr('Cancel','취소'),removePopup),button(tr('Save original','원문 저장'),async()=>{
