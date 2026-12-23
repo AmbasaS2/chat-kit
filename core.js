@@ -1,14 +1,14 @@
 /** Pure helpers. Never inspect a different message or a different swipe. */
 export const DEFAULTS = Object.freeze({
     contextMenu: true, longPress: true, selectionEdit: true,
-    chatInfo: Object.freeze({profile:false,model:false,preset:false,persona:false,historyTokens:false,labels:false}),
-    menu: {swipes:true, hide:true, jump:true, alias:true, connection:true, reload:true, remove:true, truncate:true},
+    chatInfo: Object.freeze({profile:false,model:false,preset:false,historyTokens:false,labels:false}),
+    menu: Object.freeze({undo:true, copy:true, swipes:true, jump:true, alias:true, connection:true, reload:true, hide:true, rangeHide:true, remove:true, truncate:true}),
     aliasSource: '', aliasReplacement: 'user', aliasAuto: true,
     sampling: [],
 });
 export function settingsWithDefaults(saved = {}) {
-    const {profileVariable: _removed, menu: _oldMenu, ...rest} = saved || {};
-    return {...DEFAULTS, ...rest, menu:{...DEFAULTS.menu},
+    const {profileVariable: _removed, menu: savedMenu, ...rest} = saved || {};
+    return {...DEFAULTS, ...rest, menu:Object.fromEntries(Object.keys(DEFAULTS.menu).map(key=>[key,savedMenu?.[key]!==false])),
         chatInfo:Object.fromEntries(Object.keys(DEFAULTS.chatInfo).map(key=>[key,rest.chatInfo?.[key]===true])),
         sampling: Array.isArray(rest.sampling) ? rest.sampling : []};
 }
@@ -327,8 +327,12 @@ export function visibilityRuns(chat,start,end,unhide){
 }
 export function menuActions(settings, msg, count, index) {
     const result=[];
+    if(settings.menu.copy)result.push('copy');
     if(settings.menu.swipes && Array.isArray(msg?.swipes) && msg.swipes.length>1) result.push('swipes');
-    if(settings.menu.hide && canChangeVisibility(msg))result.push('hide');
+    if(canChangeVisibility(msg)){
+        if(settings.menu.hide)result.push('hide');
+        if(settings.menu.rangeHide && count>1)result.push('rangeHide');
+    }
     for(const key of ['jump','alias','connection','reload','remove']) if(settings.menu[key]) result.push(key);
     if(settings.menu.truncate && count>index+1) result.push('truncate');
     return result;

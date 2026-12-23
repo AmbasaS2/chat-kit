@@ -38,9 +38,13 @@ test('only noncurrent swipes removed in descending order',()=>{
     assert.deepEqual(swipeDeletionOrder(5,2),[4,3,1,0]);
     assert.deepEqual(swipeDeletionOrder(1,0),[]);assert.deepEqual(swipeDeletionOrder(3,8),[]);
 });
-test('old menu switches migrate to visible context actions; no Quick Reply variable',()=>{
-    const s=settingsWithDefaults({menu:{alias:false},profileVariable:'private-example',selectionEdit:false});
-    assert(menuActions(s,{swipes:['a','b']},2,0).includes('alias'));
+test('menu preferences persist, missing items default to visible, and obsolete keys are discarded',()=>{
+    const s=settingsWithDefaults({menu:{alias:false,remove:'false',unknown:false},profileVariable:'private-example',selectionEdit:false});
+    assert(!menuActions(s,{swipes:['a','b']},2,0).includes('alias'));
+    assert(!Object.hasOwn(s.menu,'unknown'));
+    assert.equal(s.menu.remove,true);
+    assert.equal(s.menu.copy,true);assert.equal(s.menu.undo,true);assert.equal(s.menu.rangeHide,true);
+    assert.deepEqual(settingsWithDefaults(JSON.parse(JSON.stringify(s))).menu,s.menu);
     assert(menuActions(s,{swipes:['a','b']},2,0).includes('connection'));
     assert.equal(s.selectionEdit,false);
     assert(!Object.hasOwn(s,'profileVariable'));
@@ -50,11 +54,32 @@ test('old menu switches migrate to visible context actions; no Quick Reply varia
 });
 test('chat information settings are opt-in and preserve existing controls',()=>{
     const defaults=settingsWithDefaults();
-    assert.deepEqual(defaults.chatInfo,{profile:false,model:false,preset:false,persona:false,historyTokens:false,labels:false});
-    const settings=settingsWithDefaults({contextMenu:false,longPress:false,selectionEdit:false,chatInfo:{model:true,labels:true,profile:'true',extra:true}});
-    assert.deepEqual(settings.chatInfo,{profile:false,model:true,preset:false,persona:false,historyTokens:false,labels:true});
+    assert.deepEqual(defaults.chatInfo,{profile:false,model:false,preset:false,historyTokens:false,labels:false});
+    const settings=settingsWithDefaults({contextMenu:false,longPress:false,selectionEdit:false,chatInfo:{model:true,labels:true,profile:'true',extra:true,persona:true}});
+    assert.deepEqual(settings.chatInfo,{profile:false,model:true,preset:false,historyTokens:false,labels:true});
     assert.equal(settings.contextMenu,false);assert.equal(settings.longPress,false);assert.equal(settings.selectionEdit,false);
     settings.chatInfo.model=false;assert.equal(defaults.chatInfo.model,false);
+});
+test('each menu item can be hidden independently without losing context-specific guards',()=>{
+    const msg={swipes:['a','b']};
+    const defaults=settingsWithDefaults();
+    assert.equal(Object.keys(defaults.menu).length,11);
+    assert(Object.values(defaults.menu).every(Boolean));
+    const available=menuActions(defaults,msg,2,0);
+    assert.equal(available.length,10); // undo is checked separately against actual editing history
+    for(const key of available){
+        const settings=settingsWithDefaults({menu:{[key]:false}});
+        assert.deepEqual(menuActions(settings,msg,2,0),available.filter(action=>action!==key));
+    }
+    assert(!menuActions(defaults,{swipes:['a']},1,0).includes('swipes'));
+    assert(!menuActions(defaults,msg,1,0).includes('rangeHide'));
+    assert(!menuActions(defaults,msg,2,1).includes('truncate'));
+    assert(!menuActions(defaults,{is_system:true,extra:{type:'system'}},2,0).includes('hide'));
+    assert(!menuActions(defaults,{is_system:true,extra:{type:'system'}},2,0).includes('rangeHide'));
+    const allOff=settingsWithDefaults({menu:Object.fromEntries(Object.keys(defaults.menu).map(key=>[key,false]))});
+    assert.deepEqual(menuActions(allOff,msg,2,0),[]);
+    assert.deepEqual(settingsWithDefaults(JSON.parse(JSON.stringify(allOff))).menu,allOff.menu);
+    assert(Object.values(defaults.menu).every(Boolean));
 });
 test('cached native history count reads only the last available item',()=>{
     const item={mesId:2,main_api:'openai',oaiConversationTokens:12345};

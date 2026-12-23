@@ -25,9 +25,9 @@ try{
         const errors=[];p.on('pageerror',e=>errors.push(e.message));
         await p.goto('http://127.0.0.1:'+server.address().port+'/index.html');
         await p.locator('#ck-settings').waitFor();
-        assert.equal(await p.locator('#ck-settings input').count(),9);
-        assert.equal(await p.locator('#ck-settings input:checked').count(),3);
-        assert.deepEqual(await p.locator('.ck-settings-title').allTextContents(),['메뉴 열기','채팅 정보 표시','문장 편집']);
+        assert.equal(await p.locator('#ck-settings input').count(),19);
+        assert.equal(await p.locator('#ck-settings input:checked').count(),14);
+        assert.deepEqual(await p.locator('.ck-settings-title').allTextContents(),['메뉴 열기','채팅 정보 표시','메뉴 항목 표시','문장 편집']);
         assert.equal(await p.locator('#ck-settings .ck-guide').count(),0);
         await p.locator('#ck-settings .inline-drawer-header').click();
         const checks=await p.locator('#ck-settings .ck-check').evaluateAll(rows=>rows.map(row=>{
@@ -36,10 +36,10 @@ try{
         }));
         assert(checks.every(c=>c.height>=25&&c.gap>=0&&c.gap<=5));
         assert(checks[1].top-checks[0].top>=25);
-        const columns=await p.locator('.ck-info-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length);
-        assert.equal(columns,2);
+        const columns=await p.locator('.ck-info-grid').evaluateAll(rows=>rows.map(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length));
+        assert.deepEqual(columns,[2,2]);
         await p.locator('#extensions_settings2').evaluate(e=>e.style.maxWidth='220px');
-        assert.equal(await p.locator('.ck-info-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),1);
+        assert.deepEqual(await p.locator('.ck-info-grid').evaluateAll(rows=>rows.map(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length)),[1,1]);
         await p.locator('#extensions_settings2').evaluate(e=>e.style.removeProperty('max-width'));
         await p.locator('#ck-settings .inline-drawer-header').click();
         assert.equal(await p.locator('#nonQRFormItems').innerText(),'Composer');
@@ -63,13 +63,13 @@ try{
         await menu(1);assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Model A']);
         assert.equal(await p.locator('.ck-chat-info-label').count(),0);
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:0,model:1,preset:0,historyTokens:0});
-        await p.keyboard.press('Escape');for(const key of ['profile','preset','persona','historyTokens','labels'])await set(key,true);
+        await p.keyboard.press('Escape');for(const key of ['profile','preset','historyTokens','labels'])await set(key,true);
         await p.locator('#ck-settings .inline-drawer-header').click();
         await p.evaluate(()=>window.fixtureModel='provider/model-with-a-very-long-name-that-cannot-fit');
         if(width===360){const header=p.locator('[mesid="1"] .name_text');await header.dispatchEvent('pointerdown',{pointerType:'touch',pointerId:2,clientX:120,clientY:130});await p.locator('.ck-menu').waitFor();await header.dispatchEvent('pointerup',{pointerType:'touch',pointerId:2});}else await menu(1);
         assert.equal((await p.locator('.ck-menu').boundingBox()).width,baseMenu.width);await fit('.ck-menu');
-        assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','페르소나','채팅 기록 토큰']);
-        assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Profile A','provider/model-with-a-very-long-name-that-cannot-fit','Preset A','Alex','최근 12,345t']);
+        assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','채팅 기록 토큰']);
+        assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Profile A','provider/model-with-a-very-long-name-that-cannot-fit','Preset A','12,345t']);
         assert(await p.locator('.ck-chat-info-value').nth(1).evaluate(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOverflow==='ellipsis'));
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:1,model:2,preset:1,historyTokens:1});
         assert(Object.values(await p.evaluate(()=>fixtureSettings.chat_kit.chatInfo)).every(Boolean));
@@ -78,10 +78,52 @@ try{
         await p.keyboard.press('Escape');await p.evaluate(async()=>{window.fixtureChatId='other';fixtureSetPromptState([]);await fixtureEmit('CHAT_CHANGED');});
         await menu(1);assert.equal(await p.locator('.ck-chat-info-value').last().innerText(),'미집계');
         await p.keyboard.press('Escape');await p.evaluate(async()=>{window.fixtureChatId='fixture';window.fixtureModel='Model A';fixtureSetPromptState([]);await fixtureEmit('CHAT_CHANGED');});
-        for(const key of ['profile','model','preset','persona','historyTokens','labels'])await set(key,false);
+        for(const key of ['profile','model','preset','historyTokens','labels'])await set(key,false);
         await p.locator('#ck-settings .inline-drawer-header').click();await menu(1);
         assert.equal(await p.locator('.ck-chat-info').count(),0);assert.equal((await p.locator('.ck-menu').boundingBox()).height,baseMenu.height);
         assert.equal(await p.locator('.ck-menu-item').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
+
+        // Every visible top-level item is independent, including the two hide actions.
+        const menuItems={
+            copy:'원문 복사',swipes:'스와이프 청소',jump:'채팅 바로가기',alias:'이름 가리기',connection:'연결 설정',
+            reload:'ST 새로고침',hide:'이 메시지만 숨기기',rangeHide:'범위 숨기기 / 해제',
+            remove:'이 메시지만 삭제',truncate:'최신까지 삭제',
+        };
+        const menuKeys=['undo',...Object.keys(menuItems)];
+        const menuLabels=()=>p.locator('.ck-menu-item .ck-menu-label').allTextContents();
+        const closeSettings=async()=>{if(await p.locator('#ck-settings .inline-drawer-content').isVisible())await p.locator('#ck-settings .inline-drawer-header').click();};
+        const delimiters=()=>p.locator('.ck-menu').evaluate(el=>[...el.children].map(child=>child.classList.contains('ck-line')));
+        await p.keyboard.press('Escape');await menu(1);
+        const originalLabels=await menuLabels();
+        for(const [key,label] of Object.entries(menuItems)){
+            await p.keyboard.press('Escape');await set('menu.'+key,false);await closeSettings();await menu(1);
+            assert.deepEqual(await menuLabels(),originalLabels.filter(x=>x!==label));
+            const lines=await delimiters();
+            assert(!lines[0]&&!lines.at(-1)&&lines.every((line,i)=>!line||!lines[i-1]));
+            await p.keyboard.press('Escape');await set('menu.'+key,true);await closeSettings();
+        }
+        for(const key of menuKeys)await set('menu.'+key,false);
+        await closeSettings();
+        const cancelled=await p.locator('[mesid="1"] .name_text').evaluate(el=>!el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
+        assert.equal(cancelled,false);assert.equal(await p.locator('.ck-menu').count(),0);
+        await set('historyTokens',true);await closeSettings();await menu(1);
+        assert.equal(await p.locator('.ck-chat-info').count(),1);
+        assert.equal(await p.locator('.ck-menu .ck-line').count(),0);
+        assert.equal(await p.locator('.ck-menu-item').count(),0);
+        await p.keyboard.press('Escape');await set('historyTokens',false);await closeSettings();
+        // Serialize the setting just as ST would, then reinitialize the extension.
+        await p.evaluate(async()=>{
+            fixtureSettings.chat_kit=JSON.parse(JSON.stringify(fixtureSettings.chat_kit));
+            await import('/scripts/extensions/third-party/chat-kit/index.js?settings-reload');
+        });
+        assert.equal(await p.locator('#ck-settings [data-ck-setting^="menu."]:checked').count(),0);
+        assert.equal(await p.locator('#ck-settings').count(),1);
+        await set('menu.rangeHide',true);await closeSettings();await menu(1);
+        assert.deepEqual(await menuLabels(),[menuItems.rangeHide]);assert.deepEqual(await delimiters(),[false]);
+        await p.keyboard.press('Escape');
+        for(const key of menuKeys)await set('menu.'+key,true);
+        await closeSettings();await menu(1);
+        assert.deepEqual(await menuLabels(),originalLabels);
         await p.getByRole('button',{name:'스와이프 청소',exact:true}).click();await p.getByRole('button',{name:'스와이프 청소',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[1].swipes.length===1);
         await menu(1);await p.getByRole('button',{name:'이 메시지만 숨기기',exact:true}).click();await p.waitForFunction(()=>fixtureChat[1].is_system===true);
@@ -170,6 +212,9 @@ try{
         await p.locator('.ck-pencil').click();await p.locator('.ck-editor textarea').fill('');await p.getByRole('button',{name:'저장',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[0].mes==='The  sky.');
         await p.waitForFunction(()=>fixtureChat[0].extra?.token_count===fixtureChat[0].mes.length);
+        await set('menu.undo',false);await closeSettings();await menu(0);
+        assert.equal(await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).count(),0);
+        await p.keyboard.press('Escape');await set('menu.undo',true);await closeSettings();
         await menu(0);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[0].mes==='The **silver** sky.');
         await menu(0);await p.getByRole('button',{name:'문장 수정 되돌리기',exact:true}).click();

@@ -187,12 +187,6 @@ const UI_COPY = Object.freeze({
     "Sin contar",
     "未統計"
   ],
-  "Last ": [
-    "直近 ",
-    "最近 ",
-    "Últimos ",
-    "最近 "
-  ],
   "Unavailable": [
     "未確認",
     "未确认",
@@ -655,6 +649,18 @@ const UI_COPY = Object.freeze({
     "Pulsación larga en móvil",
     "移動端長按"
   ],
+  "Menu items": [
+    "メニュー項目の表示",
+    "显示菜单项目",
+    "Mostrar opciones del menú",
+    "顯示選單項目"
+  ],
+  "Hide / unhide this message": [
+    "このメッセージだけ非表示・解除",
+    "仅隐藏／取消隐藏此消息",
+    "Ocultar/mostrar solo este mensaje",
+    "僅隱藏／取消隱藏此訊息"
+  ],
   "Chat information": [
     "チャット情報",
     "聊天信息",
@@ -678,12 +684,6 @@ const UI_COPY = Object.freeze({
     "选中文本编辑按钮",
     "Botón de edición de selección",
     "選中文本編輯按鈕"
-  ],
-  "Persona": [
-    "ペルソナ",
-    "用户角色",
-    "Persona",
-    "用戶角色"
   ],
   "Chat history tokens": [
     "チャット履歴トークン",
@@ -935,7 +935,7 @@ function visibilityMenu(target,x,y){
     }
     place(el,x,y);
 }
-const chatInfoFields=[['profile','Connection profile','연결 프로필'],['model','Model','모델'],['preset','Preset','프리셋'],['persona','Persona','페르소나'],['historyTokens','Chat history tokens','채팅 기록 토큰']];
+const chatInfoFields=[['profile','Connection profile','연결 프로필'],['model','Model','모델'],['preset','Preset','프리셋'],['historyTokens','Chat history tokens','채팅 기록 토큰']];
 function activeModel(context){
     const api=context.mainApi??host.main_api;
     if(api==='openai')return context.getChatCompletionModel?.();
@@ -961,10 +961,9 @@ function addChatInfo(el,target){
             }
             case 'model':return activeModel(getHost());
             case 'preset':return getHost().getPresetManager?.()?.getSelectedPresetName?.();
-            case 'persona':return host.name1;
             case 'historyTokens':{
                 const count=!host.isChatLoading&&host.getCurrentChatId()===target.chatId?recentHistoryTokens(host.itemizedPrompts,target.chat.length):null;
-                return count===null?tr('Not counted','미집계'):tr('Last ','최근 ')+count.toLocaleString(uiLocale())+'t';
+                return count===null?tr('Not counted','미집계'):count.toLocaleString(uiLocale())+'t';
             }
         }
     };
@@ -990,24 +989,26 @@ function openMenu(target,x,y){
     const actions=menuActions(settings,target.msg,target.length,target.index);
     const mutationDisabled=blocked();
     const dismiss=fn=>()=>{removePopup();return fn();};
-    if(undoRecord(target))el.append(menuItem(tr('Undo edit','문장 수정 되돌리기'),'rotate-left',dismiss(()=>undoEdit(target)),{disabled:mutationDisabled}));
-    el.append(menuItem(tr('Copy original','원문 복사'),'copy',dismiss(()=>copyOriginal(target))));
+    const separate=()=>{if(el.childElementCount&&!el.lastElementChild.classList.contains('ck-line'))el.append(separator());};
+    if(settings.menu.undo&&undoRecord(target))el.append(menuItem(tr('Undo edit','문장 수정 되돌리기'),'rotate-left',dismiss(()=>undoEdit(target)),{disabled:mutationDisabled}));
+    if(actions.includes('copy'))el.append(menuItem(tr('Copy original','원문 복사'),'copy',dismiss(()=>copyOriginal(target))));
     if(actions.includes('swipes'))el.append(menuItem(tr('Clean swipes','스와이프 청소'),'eraser',dismiss(()=>askSwipes(target)),{disabled:mutationDisabled}));
     if(actions.includes('jump'))el.append(menuItem(tr('Jump to chat position','채팅 바로가기'),'arrows-up-down',()=>jumpMenu(target,x,y),{submenu:true}));
     if(actions.includes('alias'))el.append(menuItem(tr('Capture alias','이름 가리기'),'eye-slash',()=>aliasMenu(target,x,y),{tail:aliasOn?tr('On','사용 중'):'',submenu:true}));
     if(actions.includes('connection'))el.append(menuItem(tr('Connection settings','연결 설정'),'plug',()=>connectionMenu(target,x,y),{submenu:true}));
     if(actions.includes('reload'))el.append(menuItem(tr('Refresh ST','ST 새로고침'),'rotate',dismiss(()=>confirmAction(tr('Refresh SillyTavern?','ST를 새로고침하시겠습니까?'),()=>location.reload(),tr('Refresh ST','ST 새로고침')))));
-    if(actions.includes('hide')){
-        if(el.childElementCount)el.append(separator());
+    if(actions.includes('hide')||actions.includes('rangeHide')){
+        separate();
         const hidden=!!target.msg.is_system;
-        el.append(menuItem(hidden?tr('Unhide this message','이 메시지만 숨김 해제'):tr('Hide this message','이 메시지만 숨기기'),hidden?'eye':'eye-slash',
+        if(actions.includes('hide'))el.append(menuItem(hidden?tr('Unhide this message','이 메시지만 숨김 해제'):tr('Hide this message','이 메시지만 숨기기'),hidden?'eye':'eye-slash',
             dismiss(()=>changeVisibility(target,target.index,target.index,hidden,[target.msg])),{disabled:mutationDisabled}));
-        if(target.length>1)el.append(menuItem(tr('Hide / unhide range','범위 숨기기 / 해제'),'eye-slash',()=>visibilityMenu(target,x,y),{disabled:mutationDisabled,submenu:true}));
+        if(actions.includes('rangeHide'))el.append(menuItem(tr('Hide / unhide range','범위 숨기기 / 해제'),'eye-slash',()=>visibilityMenu(target,x,y),{disabled:mutationDisabled,submenu:true}));
     }
-    if((actions.includes('remove')||actions.includes('truncate'))&&el.childElementCount)el.append(separator());
+    if(actions.includes('remove')||actions.includes('truncate'))separate();
     if(actions.includes('remove'))el.append(menuItem(tr('Delete this message','이 메시지만 삭제'),'trash-can',dismiss(()=>askDelete(target,false)),{danger:true,disabled:mutationDisabled}));
     if(actions.includes('truncate'))el.append(menuItem(tr('Delete through latest','최신까지 삭제'),'scissors',dismiss(()=>askDelete(target,true)),{danger:true,disabled:mutationDisabled}));
-    if(!el.childElementCount){removePopup();return;}place(el,x,y);
+    if(el.lastElementChild?.classList.contains('ck-line'))el.lastElementChild.remove();
+    if(!el.childElementCount){removePopup();return false;}place(el,x,y);return true;
 }
 function ignored(target){return !!target?.closest?.('a,button,input,textarea,select,summary,[contenteditable=true],.mes_buttons,.mes_edit_buttons,.pd-menu,.pd-selection-bubble,.ck-popup,.ck-pencil,.pd-message-translate-btn');}
 function activeSelection(){const sel=getSelection();return sel&&!sel.isCollapsed&&String(sel).trim();}
@@ -1016,7 +1017,7 @@ function onContext(e){
     const mes=findMessage(e.target),target=targetFor(mes);if(!target)return;
     // The OS retains long-press text selection. A touch contextmenu on the message chrome is ours.
     if(e.pointerType==='touch'&&e.target.closest('.mes_text'))return;
-    e.preventDefault();e.stopPropagation();openMenu(target,e.clientX,e.clientY);
+    if(openMenu(target,e.clientX,e.clientY)){e.preventDefault();e.stopPropagation();}
 }
 function cancelHold(){clearTimeout(holdTimer);hold=null;}
 function onDown(e){
@@ -1657,6 +1658,21 @@ function mountSettings(){
     const info=group(tr('Chat information','채팅 정보 표시')),grid=node('div','ck-info-grid');info.append(grid);
     for(const [key,en,kr] of chatInfoFields)checkbox(grid,tr(en,kr),settings.chatInfo[key],key);
     checkbox(info,tr('Show information labels','정보 제목 함께 표시'),settings.chatInfo.labels,'labels');
+    const menu=group(tr('Menu items','메뉴 항목 표시')),menuGrid=node('div','ck-info-grid');menu.append(menuGrid);
+    const menuFields=[
+        ['undo',tr('Undo edit','문장 수정 되돌리기')],
+        ['copy',tr('Copy original','원문 복사')],
+        ['swipes',tr('Clean swipes','스와이프 청소')],
+        ['jump',tr('Jump to chat position','채팅 바로가기')],
+        ['alias',tr('Capture alias','이름 가리기')],
+        ['connection',tr('Connection settings','연결 설정')],
+        ['reload',tr('Refresh ST','ST 새로고침')],
+        ['hide',tr('Hide / unhide this message','이 메시지만 숨기기 / 해제')],
+        ['rangeHide',tr('Hide / unhide range','범위 숨기기 / 해제')],
+        ['remove',tr('Delete this message','이 메시지만 삭제')],
+        ['truncate',tr('Delete through latest','최신까지 삭제')],
+    ];
+    for(const [key,label] of menuFields)checkbox(menuGrid,label,settings.menu[key],'menu.'+key);
     const editing=group(tr('Passage editing','문장 편집'));
     checkbox(editing,tr('Selection edit button','드래그 수정 버튼'),settings.selectionEdit,'selectionEdit');
     content.addEventListener('change',e=>{
@@ -1665,6 +1681,7 @@ function mountSettings(){
         else if(key==='longPress'){settings.longPress=v;cancelHold();}
         else if(key==='selectionEdit'){settings.selectionEdit=v;clearLocalSelection();if(!v)discardRewrite();}
         else if(Object.hasOwn(settings.chatInfo,key)){settings.chatInfo[key]=v;removePopup();}
+        else if(key?.startsWith('menu.')&&Object.hasOwn(settings.menu,key.slice(5))){settings.menu[key.slice(5)]=v;removePopup();}
         else return;
         saveSettings();
     });
