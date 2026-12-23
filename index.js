@@ -11,8 +11,732 @@ const history=new EditHistory();
 let ownEdit=null,scrollEpoch=0,overlayFrame=0,rewriteTask=null;
 const overlayQueue=new Map();
 let aliasOn=false, masking=new Map(), listeners=[], hostListeners=[], popupAnchor=null, pairedBubble=null;
-const ko = [document.documentElement.lang,navigator.language].some(v=>/^ko(?:-|$)/i.test(v||''));
-const tr=(a,b)=>ko?b:a;
+// Extension-authored text only. ST locale is fixed for the current page; resolve once on first display.
+const UI_COPY = Object.freeze({
+  "The operation could not be completed. Check the current chat or settings.": [
+    "操作を完了できませんでした。現在のチャットまたは設定を確認してください。",
+    "无法完成操作。请检查当前聊天或设置。",
+    "No se pudo completar la operación. Revisa el chat o los ajustes actuales.",
+    "無法完成操作。請檢查當前聊天或設定。"
+  ],
+  "Back": [
+    "戻る",
+    "返回",
+    "Volver",
+    "返回"
+  ],
+  "Close": [
+    "閉じる",
+    "关闭",
+    "Cerrar",
+    "關閉"
+  ],
+  "Confirm": [
+    "確認",
+    "确认",
+    "Confirmar",
+    "確認"
+  ],
+  "Cancel": [
+    "キャンセル",
+    "取消",
+    "Cancelar",
+    "取消"
+  ],
+  "The chat, message or swipe has changed.": [
+    "チャット、メッセージ、またはスワイプが変更されました。",
+    "聊天、消息或滑动版本已更改。",
+    "El chat, mensaje o variante ha cambiado.",
+    "聊天、訊息或滑動版本已更改。"
+  ],
+  "Messages deleted.": [
+    "メッセージを削除しました。",
+    "已删除消息。",
+    "Mensajes eliminados.",
+    "已刪除訊息。"
+  ],
+  "Delete": [
+    "削除",
+    "删除",
+    "Eliminar",
+    "刪除"
+  ],
+  "Only the selected swipe remains.": [
+    "選択中のスワイプのみ残しました。",
+    "仅保留所选滑动版本。",
+    "Solo queda la variante seleccionada.",
+    "僅保留所選滑動版本。"
+  ],
+  "Clean swipes": [
+    "スワイプ整理",
+    "清理滑动版本",
+    "Limpiar variantes",
+    "清理滑動版本"
+  ],
+  "Jump to chat position": [
+    "チャット内移動",
+    "跳转聊天位置",
+    "Ir a una posición del chat",
+    "跳轉聊天位置"
+  ],
+  "First message": [
+    "最初",
+    "第一条",
+    "Primer mensaje",
+    "第一條"
+  ],
+  "Middle message": [
+    "中央",
+    "中间",
+    "Mensaje central",
+    "中間"
+  ],
+  "Latest message": [
+    "最新",
+    "最新",
+    "Último mensaje",
+    "最新"
+  ],
+  "Message number": [
+    "メッセージ番号",
+    "消息编号",
+    "Número de mensaje",
+    "訊息編號"
+  ],
+  "Go": [
+    "移動",
+    "前往",
+    "Ir",
+    "前往"
+  ],
+  "Capture alias": [
+    "名前を隠す",
+    "隐藏姓名",
+    "Ocultar nombre",
+    "隱藏姓名"
+  ],
+  "Name to hide": [
+    "隠す名前",
+    "要隐藏的姓名",
+    "Nombre que ocultar",
+    "要隱藏的姓名"
+  ],
+  "Display as": [
+    "表示名",
+    "显示为",
+    "Mostrar como",
+    "顯示為"
+  ],
+  "Unmask": [
+    "解除",
+    "取消隐藏",
+    "Revelar",
+    "取消隱藏"
+  ],
+  "Apply": [
+    "適用",
+    "应用",
+    "Aplicar",
+    "套用"
+  ],
+  "Enter both names.": [
+    "両方の名前を入力してください。",
+    "请输入两个姓名。",
+    "Introduce ambos nombres.",
+    "請輸入兩個姓名。"
+  ],
+  "Hide / unhide range": [
+    "範囲の非表示・解除",
+    "隐藏/取消隐藏范围",
+    "Ocultar/mostrar intervalo",
+    "隱藏/取消隱藏範圍"
+  ],
+  "First through here": [
+    "最初からここまで",
+    "从第一条到此处",
+    "Desde el inicio hasta aquí",
+    "從第一條到此處"
+  ],
+  "Here through latest": [
+    "ここから最新まで",
+    "从此处到最新",
+    "Desde aquí hasta el final",
+    "從此處到最新"
+  ],
+  " unhide": [
+    " を表示",
+    " 取消隐藏",
+    " mostrar",
+    " 取消隱藏"
+  ],
+  " hide": [
+    " を非表示",
+    " 隐藏",
+    " ocultar",
+    " 隱藏"
+  ],
+  "None": [
+    "未選択",
+    "未选择",
+    "Sin seleccionar",
+    "未選擇"
+  ],
+  "Not counted": [
+    "未集計",
+    "未统计",
+    "Sin contar",
+    "未統計"
+  ],
+  "Last ": [
+    "直近 ",
+    "最近 ",
+    "Últimos ",
+    "最近 "
+  ],
+  "Unavailable": [
+    "未確認",
+    "未确认",
+    "No disponible",
+    "未確認"
+  ],
+  "Last recorded chat history included in a Chat Completion prompt, not a live total.": [
+    "直近のチャット補完プロンプトに含まれた履歴の記録値です。全チャットのリアルタイム合計ではありません。",
+    "最近一次聊天补全提示中包含的聊天记录统计值，并非全部聊天的实时总计。",
+    "Último recuento del historial incluido en un prompt de Chat Completion; no es el total en directo.",
+    "最近一次聊天補全提示中包含的聊天記錄統計值，並非全部聊天的實時總計。"
+  ],
+  "Undo edit": [
+    "編集を元に戻す",
+    "撤销编辑",
+    "Deshacer edición",
+    "撤銷編輯"
+  ],
+  "Copy original": [
+    "原文をコピー",
+    "复制原文",
+    "Copiar original",
+    "複製原文"
+  ],
+  "On": [
+    "使用中",
+    "使用中",
+    "Activo",
+    "使用中"
+  ],
+  "Connection settings": [
+    "接続設定",
+    "连接设置",
+    "Ajustes de conexión",
+    "連線設定"
+  ],
+  "Refresh ST": [
+    "STを再読み込み",
+    "刷新 ST",
+    "Recargar ST",
+    "重新整理 ST"
+  ],
+  "Refresh SillyTavern?": [
+    "SillyTavernを再読み込みしますか？",
+    "刷新 SillyTavern 吗？",
+    "¿Recargar SillyTavern?",
+    "重新整理 SillyTavern 嗎？"
+  ],
+  "Unhide this message": [
+    "このメッセージだけ表示",
+    "仅取消隐藏此消息",
+    "Mostrar solo este mensaje",
+    "僅取消隱藏此訊息"
+  ],
+  "Hide this message": [
+    "このメッセージだけ非表示",
+    "仅隐藏此消息",
+    "Ocultar solo este mensaje",
+    "僅隱藏此訊息"
+  ],
+  "Delete this message": [
+    "このメッセージだけ削除",
+    "仅删除此消息",
+    "Eliminar solo este mensaje",
+    "僅刪除此訊息"
+  ],
+  "Delete through latest": [
+    "最新まで削除",
+    "删除至最新",
+    "Eliminar hasta el final",
+    "刪除至最新"
+  ],
+  "Edit selected text": [
+    "選択テキストを編集",
+    "编辑选中文本",
+    "Editar texto seleccionado",
+    "編輯選中文本"
+  ],
+  "No matching edit to undo.": [
+    "元に戻せる編集がありません。",
+    "没有可撤销的编辑。",
+    "No hay una edición que deshacer.",
+    "沒有可撤銷的編輯。"
+  ],
+  "The translation changed. Undo is unavailable.": [
+    "翻訳が変更されたため元に戻せません。",
+    "翻译已更改，无法撤销。",
+    "La traducción cambió; no se puede deshacer.",
+    "翻譯已更改，無法撤銷。"
+  ],
+  "Edit undone.": [
+    "編集を元に戻しました。",
+    "已撤销编辑。",
+    "Edición deshecha.",
+    "已撤銷編輯。"
+  ],
+  "Original copied.": [
+    "原文をコピーしました。",
+    "已复制原文。",
+    "Original copiado.",
+    "已複製原文。"
+  ],
+  "The translation changed.": [
+    "翻訳が変更されました。",
+    "翻译已更改。",
+    "La traducción ha cambiado.",
+    "翻譯已更改。"
+  ],
+  "Keep the existing translation formatting.": [
+    "既存の翻訳の書式を維持してください。",
+    "请保留现有译文格式。",
+    "Conserva el formato de la traducción existente.",
+    "請保留現有譯文格式。"
+  ],
+  "Phrase Desk could not accept this correction. Refresh or update Phrase Desk and try again.": [
+    "Phrase Deskに修正を保存できませんでした。更新または再読み込みしてから再試行してください。",
+    "无法将修正保存到 Phrase Desk。请刷新或更新后重试。",
+    "Phrase Desk no pudo guardar la corrección. Recárgalo o actualízalo y vuelve a intentarlo.",
+    "無法將修正儲存到 Phrase Desk。請重新整理或更新後重試。"
+  ],
+  "Translation saved.": [
+    "翻訳を保存しました。",
+    "已保存译文。",
+    "Traducción guardada.",
+    "已儲存譯文。"
+  ],
+  "Save as new swipe": [
+    "新しいスワイプとして保存",
+    "另存为新滑动版本",
+    "Guardar como nueva variante",
+    "另存為新滑動版本"
+  ],
+  "Close the other editor or wait for generation.": [
+    "別のエディターを閉じるか、生成が終わるまでお待ちください。",
+    "请关闭其他编辑器或等待生成完成。",
+    "Cierra el otro editor o espera a que termine la generación.",
+    "請關閉其他編輯器或等待生成完成。"
+  ],
+  "Rewriting…": [
+    "AI編集中…",
+    "AI 修改中…",
+    "Editando con IA…",
+    "AI 修改中…"
+  ],
+  "Rewrite complete": [
+    "AI編集完了",
+    "AI 修改完成",
+    "Edición con IA completada",
+    "AI 修改完成"
+  ],
+  "Rewrite failed": [
+    "AI編集失敗",
+    "AI 修改失败",
+    "Error de edición con IA",
+    "AI 修改失敗"
+  ],
+  "Rewrite stopped": [
+    "AI編集を停止しました",
+    "AI 修改已停止",
+    "Edición con IA detenida",
+    "AI 修改已停止"
+  ],
+  "Stop": [
+    "停止",
+    "停止",
+    "Detener",
+    "停止"
+  ],
+  "View result": [
+    "結果を見る",
+    "查看结果",
+    "Ver resultado",
+    "查看結果"
+  ],
+  "Continue editing": [
+    "編集を続ける",
+    "继续编辑",
+    "Continuar editando",
+    "繼續編輯"
+  ],
+  "Finish or close the existing rewrite first.": [
+    "進行中のAI編集結果を先に処理してください。",
+    "请先处理当前的 AI 修改结果。",
+    "Termina o cierra la edición con IA en curso.",
+    "請先處理當前的 AI 修改結果。"
+  ],
+  "The selected message changed.": [
+    "選択したメッセージが変更されました。",
+    "选中的消息已更改。",
+    "El mensaje seleccionado ha cambiado.",
+    "選中的訊息已更改。"
+  ],
+  "AI rewriting requires an active Chat Completion connection.": [
+    "AI編集には有効なチャット補完接続が必要です。",
+    "AI 修改需要有效的聊天补全连接。",
+    "La edición con IA requiere una conexión de Chat Completion activa.",
+    "AI 修改需要有效的聊天補全連線。"
+  ],
+  "Enter a valid original and edit instruction.": [
+    "原文と編集指示を確認してください。",
+    "请检查原文和修改指令。",
+    "Introduce un original y una instrucción válidos.",
+    "請檢查原文和修改指令。"
+  ],
+  "Use Phrase Desk to translate this swipe.": [
+    "Phrase Deskでこのスワイプを翻訳してください。",
+    "请使用 Phrase Desk 翻译这个滑动版本。",
+    "Usa Phrase Desk para traducir esta variante.",
+    "請使用 Phrase Desk 翻譯這個滑動版本。"
+  ],
+  "Saved as a new swipe.": [
+    "新しいスワイプとして保存しました。",
+    "已另存为新滑动版本。",
+    "Guardado como nueva variante.",
+    "已另存為新滑動版本。"
+  ],
+  "Original": [
+    "原文",
+    "原文",
+    "Original",
+    "原文"
+  ],
+  "Full translation": [
+    "翻訳全文",
+    "完整译文",
+    "Traducción completa",
+    "完整譯文"
+  ],
+  "Translation": [
+    "翻訳",
+    "译文",
+    "Traducción",
+    "譯文"
+  ],
+  "Selected text": [
+    "選択したテキスト",
+    "选中文本",
+    "Texto seleccionado",
+    "選中文本"
+  ],
+  "Translation is shown for reference.": [
+    "翻訳は参考表示です。",
+    "译文仅供参考。",
+    "La traducción se muestra como referencia.",
+    "譯文僅供參考。"
+  ],
+  "Retranslate after saving (optional API request)": [
+    "保存後に再翻訳（任意のAPIリクエスト）",
+    "保存后重新翻译（可选 API 请求）",
+    "Volver a traducir al guardar (petición API opcional)",
+    "儲存後重新翻譯（可選 API 請求）"
+  ],
+  "Edit instruction": [
+    "編集指示",
+    "修改指令",
+    "Instrucción de edición",
+    "修改指令"
+  ],
+  "Rewrite": [
+    "書き直す",
+    "重写",
+    "Reescribir",
+    "重寫"
+  ],
+  "AI edit": [
+    "AI編集",
+    "AI 修改",
+    "Editar con IA",
+    "AI 修改"
+  ],
+  "Save": [
+    "保存",
+    "保存",
+    "Guardar",
+    "儲存"
+  ],
+  "The message changed.": [
+    "メッセージが変更されました。",
+    "消息已更改。",
+    "El mensaje ha cambiado.",
+    "訊息已更改。"
+  ],
+  "Keep protected formatting, or select a complete formatted span.": [
+    "保護された書式を維持するか、完全な書式範囲を選択してください。",
+    "请保留受保护的格式，或选择完整的格式区间。",
+    "Conserva el formato protegido o selecciona un fragmento con formato completo.",
+    "請保留受保護的格式，或選擇完整的格式區間。"
+  ],
+  "Use the message menu to delete the entire message.": [
+    "メッセージ全体を削除するにはメニューを使用してください。",
+    "请使用消息菜单删除整条消息。",
+    "Usa el menú del mensaje para eliminarlo por completo.",
+    "請使用訊息菜單刪除整條訊息。"
+  ],
+  "Enable swipes on the latest character message to save a new swipe.": [
+    "新しいスワイプを保存するには、最新のキャラクターメッセージのスワイプを有効にしてください。",
+    "请启用最新角色消息的滑动功能，以保存新版本。",
+    "Habilita las variantes del último mensaje del personaje para guardar una nueva.",
+    "請啓用最新角色訊息的滑動功能，以儲存新版本。"
+  ],
+  "Save the original as a new swipe first, then edit its translation.": [
+    "原文を先に新しいスワイプとして保存してから翻訳を編集してください。",
+    "请先将原文另存为新滑动版本，再编辑译文。",
+    "Guarda primero el original como nueva variante y después edita su traducción.",
+    "請先將原文另存為新滑動版本，再編輯譯文。"
+  ],
+  "Change the original before creating a new swipe.": [
+    "原文を変更してから新しいスワイプを作成してください。",
+    "请先修改原文，再创建新滑动版本。",
+    "Modifica el original antes de crear una variante.",
+    "請先修改原文，再創建新滑動版本。"
+  ],
+  "Save original and display edits separately.": [
+    "原文と翻訳の編集は別々に保存してください。",
+    "请分别保存原文和译文的修改。",
+    "Guarda por separado las ediciones del original y de la traducción.",
+    "請分別儲存原文和譯文的修改。"
+  ],
+  "The edited pair cannot be aligned safely. Edit the fields separately.": [
+    "原文と翻訳を安全に対応付けできません。個別に編集してください。",
+    "无法安全对齐原文与译文。请分别编辑。",
+    "No se pueden alinear los textos de forma segura. Edítalos por separado.",
+    "無法安全對齊原文與譯文。請分別編輯。"
+  ],
+  "Use Phrase Desk to retranslate this message.": [
+    "Phrase Deskでこのメッセージを再翻訳してください。",
+    "请使用 Phrase Desk 重新翻译此消息。",
+    "Usa Phrase Desk para volver a traducir este mensaje.",
+    "請使用 Phrase Desk 重新翻譯此訊息。"
+  ],
+  "Message saved.": [
+    "メッセージを保存しました。",
+    "已保存消息。",
+    "Mensaje guardado.",
+    "已儲存訊息。"
+  ],
+  "Full original (no verified match)": [
+    "原文全文（対応未確認）",
+    "完整原文（未确认对应关系）",
+    "Original completo (sin correspondencia verificada)",
+    "完整原文（未確認對應關係）"
+  ],
+  "Save original": [
+    "原文を保存",
+    "保存原文",
+    "Guardar original",
+    "儲存原文"
+  ],
+  "Keep the existing formatting.": [
+    "既存の書式を維持してください。",
+    "请保留现有格式。",
+    "Conserva el formato existente.",
+    "請保留現有格式。"
+  ],
+  "Save translation": [
+    "翻訳を保存",
+    "保存译文",
+    "Guardar traducción",
+    "儲存譯文"
+  ],
+  "Model": [
+    "モデル",
+    "模型",
+    "Modelo",
+    "模型"
+  ],
+  "Preset": [
+    "プリセット",
+    "预设",
+    "Preajuste",
+    "預設"
+  ],
+  "Connection profile": [
+    "接続プロファイル",
+    "连接配置",
+    "Perfil de conexión",
+    "連線設定檔"
+  ],
+  "Sampling": [
+    "サンプリング",
+    "采样",
+    "Ajustes de muestreo",
+    "採樣"
+  ],
+  "Loading…": [
+    "読み込み中…",
+    "加载中…",
+    "Cargando…",
+    "載入中…"
+  ],
+  "No saved options.": [
+    "保存された項目がありません。",
+    "没有已保存的选项。",
+    "No hay opciones guardadas.",
+    "沒有已儲存的選項。"
+  ],
+  "Sampling settings": [
+    "サンプリング設定",
+    "采样设置",
+    "Ajustes de muestreo",
+    "採樣設定"
+  ],
+  "Reasoning effort": [
+    "推論強度",
+    "推理强度",
+    "Esfuerzo de razonamiento",
+    "推理強度"
+  ],
+  "Check the sampling fields.": [
+    "サンプリング項目を確認してください。",
+    "请检查采样参数。",
+    "Revisa los campos de muestreo.",
+    "請檢查採樣參數。"
+  ],
+  "Sampling applied.": [
+    "サンプリングを適用しました。",
+    "已应用采样设置。",
+    "Muestreo aplicado.",
+    "已套用採樣設定。"
+  ],
+  "Remove": [
+    "削除",
+    "删除",
+    "Eliminar",
+    "刪除"
+  ],
+  "Preset name": [
+    "プリセット名",
+    "预设名称",
+    "Nombre del preajuste",
+    "預設名稱"
+  ],
+  "Save preset": [
+    "保存",
+    "保存",
+    "Guardar preajuste",
+    "儲存"
+  ],
+  "Enter a name and valid values.": [
+    "名前と有効な値を入力してください。",
+    "请输入名称和有效参数。",
+    "Introduce un nombre y valores válidos.",
+    "請輸入名稱和有效參數。"
+  ],
+  "Open menu": [
+    "メニューを開く",
+    "打开菜单",
+    "Abrir menú",
+    "打開菜單"
+  ],
+  "Right-click menu": [
+    "右クリックメニュー",
+    "右键菜单",
+    "Menú de clic derecho",
+    "右鍵菜單"
+  ],
+  "Mobile long press": [
+    "モバイル長押し",
+    "移动端长按",
+    "Pulsación larga en móvil",
+    "移動端長按"
+  ],
+  "Chat information": [
+    "チャット情報",
+    "聊天信息",
+    "Información del chat",
+    "聊天信息"
+  ],
+  "Show information labels": [
+    "情報のラベルも表示",
+    "显示信息标签",
+    "Mostrar etiquetas de información",
+    "顯示信息標籤"
+  ],
+  "Passage editing": [
+    "文章編集",
+    "段落编辑",
+    "Edición de texto",
+    "段落編輯"
+  ],
+  "Selection edit button": [
+    "選択編集ボタン",
+    "选中文本编辑按钮",
+    "Botón de edición de selección",
+    "選中文本編輯按鈕"
+  ],
+  "Persona": [
+    "ペルソナ",
+    "用户角色",
+    "Persona",
+    "用戶角色"
+  ],
+  "Chat history tokens": [
+    "チャット履歴トークン",
+    "聊天记录词元",
+    "Tokens del historial del chat",
+    "聊天記錄權杖"
+  ],
+  "Delete {0} message(s)? This cannot be undone.": [
+    "メッセージ{0}件を削除しますか？元に戻せません。",
+    "删除 {0} 条消息吗？此操作无法撤销。",
+    "¿Eliminar {0} mensaje(s)? No se puede deshacer.",
+    "刪除 {0} 條訊息嗎？此操作無法撤銷。"
+  ],
+  "Keep the current swipe and delete {0} other swipe(s)?": [
+    "現在のスワイプを残して他の{0}件を削除しますか？",
+    "保留当前滑动版本并删除其余 {0} 个版本吗？",
+    "¿Conservar la variante actual y eliminar las otras {0}?",
+    "保留當前滑動版本並刪除其餘 {0} 個版本嗎？"
+  ],
+  "Unhid {0} message(s).": [
+    "メッセージ{0}件を表示しました。",
+    "已取消隐藏 {0} 条消息。",
+    "Se mostraron {0} mensaje(s).",
+    "已取消隱藏 {0} 條訊息。"
+  ],
+  "Hid {0} message(s).": [
+    "メッセージ{0}件を非表示にしました。",
+    "已隐藏 {0} 条消息。",
+    "Se ocultaron {0} mensaje(s).",
+    "已隱藏 {0} 條訊息。"
+  ],
+  "Temperature": [
+    "温度",
+    "温度",
+    "Temperatura",
+    "溫度"
+  ]
+});
+let cachedUiLocale;
+function uiLocale(){
+    if(cachedUiLocale!==undefined)return cachedUiLocale;
+    try {
+        const code=String(getContext()?.getCurrentLocale?.() || document.documentElement.lang || navigator.language || 'en').toLowerCase().replaceAll('_','-');
+        cachedUiLocale=Intl.getCanonicalLocales(code)[0].toLowerCase();
+    } catch { cachedUiLocale='en'; }
+    return cachedUiLocale;
+}
+function tr(a,b,...values){
+    const lang=uiLocale();
+    const index=/^ja(?:-|$)/.test(lang)?0:/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(lang)?3:/^zh(?:-|$)/.test(lang)?1:/^es(?:-|$)/.test(lang)?2:-1;
+    const text=/^ko(?:-|$)/.test(lang)?b:(index>=0?UI_COPY[a]?.[index]||a:a);
+    return text.replace(/\{(\d+)\}/g,(match,i)=>values[Number(i)]===undefined?match:String(values[Number(i)]));
+}
 const ctx=()=>getContext();
 const scope=()=>({chat:ctx().chat,chatId:host.getCurrentChatId()});
 const notify=(s,kind='info')=>globalThis.toastr?.[kind]?.(s);
@@ -109,12 +833,12 @@ async function deleteTarget(target,range){
 }
 function askDelete(target,range){
     const count=range?target.length-target.index:1;
-    confirmAction(tr('Delete '+count+' message(s)? This cannot be undone.','메시지 '+count+'개를 삭제하시겠습니까? 되돌릴 수 없습니다.'),()=>deleteTarget(target,range),tr('Delete','삭제'));
+    confirmAction(tr('Delete {0} message(s)? This cannot be undone.','메시지 {0}개를 삭제하시겠습니까? 되돌릴 수 없습니다.',count),()=>deleteTarget(target,range),tr('Delete','삭제'));
 }
 function askSwipes(target){
     const keep=Number(target.swipe),count=target.msg.swipes?.length||0, order=swipeDeletionOrder(count,keep);
     if(!order.length)return;
-    confirmAction(tr('Keep the current swipe and delete '+order.length+' other swipe(s)?','현재 스와이프를 남기고 나머지 '+order.length+'개를 삭제하시겠습니까?'),()=>withTarget(target,async()=>{
+    confirmAction(tr('Keep the current swipe and delete {0} other swipe(s)?','현재 스와이프를 남기고 나머지 {0}개를 삭제하시겠습니까?',order.length),()=>withTarget(target,async()=>{
         if(target.msg.swipes.length!==count)throw new Error('Swipe count changed');
         history.drop(target.msg);
         for(const index of order){
@@ -187,7 +911,7 @@ async function changeVisibility(target,start,end,unhide,refs){
             if(scope().chat!==target.chat||scope().chatId!==target.chatId||generation()||!refs.every((msg,i)=>target.chat[start+i]===msg))throw Error('Range changed');
             await hideChatMessageRange(a,b,unhide);
         }
-        notify(unhide?tr('Unhid '+count+' message(s).','메시지 '+count+'개의 숨김을 해제했습니다.'):tr('Hid '+count+' message(s).','메시지 '+count+'개를 숨겼습니다.'),'success');
+        notify(unhide?tr('Unhid {0} message(s).','메시지 {0}개의 숨김을 해제했습니다.',count):tr('Hid {0} message(s).','메시지 {0}개를 숨겼습니다.',count),'success');
     },{range:true});
 }
 function visibilityMenu(target,x,y){
@@ -240,7 +964,7 @@ function addChatInfo(el,target){
             case 'persona':return host.name1;
             case 'historyTokens':{
                 const count=!host.isChatLoading&&host.getCurrentChatId()===target.chatId?recentHistoryTokens(host.itemizedPrompts,target.chat.length):null;
-                return count===null?tr('Not counted','미집계'):tr('Last ','최근 ')+count.toLocaleString(ko?'ko-KR':'en-US')+'t';
+                return count===null?tr('Not counted','미집계'):tr('Last ','최근 ')+count.toLocaleString(uiLocale())+'t';
             }
         }
     };
@@ -894,7 +1618,7 @@ async function connectionChoices(target,key,label,x,y){
 function samplingMenu(target,x,y){
     const el=makePopup('ck-dialog ck-compact-panel');
     panelHeader(el,tr('Sampling settings','샘플링 설정'),()=>connectionMenu(target,x,y));
-    const fields=[['#temp_counter_openai','Temperature'],['#top_p_counter_openai','Top P'],['#openai_reasoning_effort',tr('Reasoning effort','추론 강도')]];
+    const fields=[['#temp_counter_openai',tr('Temperature','Temperature')],['#top_p_counter_openai','Top P'],['#openai_reasoning_effort',tr('Reasoning effort','추론 강도')]];
     const originals=fields.map(([selector])=>document.querySelector(selector));
     const controls=node('div','ck-sampling-fields');el.append(controls);
     const read=()=>({name:'Sampling',temp:temp.value,top:top.value,reasoning:reason.value});
