@@ -430,7 +430,7 @@ try{
         // and old translation data are retained even from a translated display.
         await selectTranslation();
         await p.locator('.ck-original-full').fill('The sun shone. The long night was quiet.');
-        await p.getByLabel('새 스와이프로 저장',{exact:true}).check();
+        await p.getByLabel('수정문을 새 스와이프로 저장',{exact:true}).check();
         await p.getByRole('button',{name:'원문 저장',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[3].swipe_id===1);
         assert.equal(await p.evaluate(()=>fixtureChat[3].swipes[0]),'The sun rose. The long night was quiet.');
@@ -451,7 +451,7 @@ try{
             await selectWord(word);
             await p.getByRole('button',{name:'AI 수정',exact:true}).click();
             await p.locator('.ck-instruction').fill('Use a brighter word.');
-            assert.equal(await p.getByLabel('새 스와이프로 저장',{exact:true}).isChecked(),true);
+            assert.equal(await p.getByLabel('수정문을 새 스와이프로 저장',{exact:true}).isChecked(),true);
             await p.getByRole('button',{name:'재작성',exact:true}).click();
             await p.getByText('AI 수정 중…',{exact:true}).waitFor();
             assert.equal(await p.locator('.ck-editor').count(),0);await fit('.ck-rewrite-status');

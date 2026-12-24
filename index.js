@@ -325,11 +325,11 @@ const UI_COPY = Object.freeze({
     "Traducción guardada.",
     "已儲存譯文。"
   ],
-  "Save as new swipe": [
-    "新しいスワイプとして保存",
-    "另存为新滑动版本",
-    "Guardar como nueva variante",
-    "另存為新滑動版本"
+  "Save edited text as a new swipe": [
+    "修正した文章を新しいスワイプとして保存",
+    "将修改后的文本另存为新滑动版本",
+    "Guardar el texto editado como una nueva variante",
+    "將修改後的文字另存為新滑動版本"
   ],
   "Close the other editor or wait for generation.": [
     "別のエディターを閉じるか、生成が終わるまでお待ちください。",
@@ -1440,7 +1440,7 @@ function editCheck(el,label,checked=false){
 }
 function forkOption(el,job,draft){
     if(!canFork(job.target,scope().chat)&&!draft?.newSwipe)return null;
-    const input=editCheck(el,tr('Save as new swipe','새 스와이프로 저장'),!!draft?.newSwipe);
+    const input=editCheck(el,tr('Save edited text as a new swipe','수정문을 새 스와이프로 저장'),!!draft?.newSwipe);
     input.classList.add('ck-fork-choice');return input;
 }
 function discardRewrite(task=rewriteTask){
