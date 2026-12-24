@@ -12,7 +12,7 @@ Contextual message management and passage editing for SillyTavern.
 
 ### Message menu
 
-Copy original or verified translated text, clean swipes, jump to a message, mask names, change connection settings, refresh ST, hide or delete messages. Inclusive ranges also work on the last message.
+Copy original text, clean swipes, jump to a message, mask names, change connection settings, refresh ST, hide or delete messages. Inclusive ranges also work on the last message. Translation copying is available when the current swipe has valid Phrase Desk translation data.
 
 ### Name masking
 
@@ -22,9 +22,7 @@ Separate names with commas; longest matches take priority. Saved chats and promp
 
 Edit the selected original or a verified translation. Save as a new swipe is available on a swipeable latest AI message. AI editing requires Chat Completion.
 
-### Phrase Desk compatibility
-
-With Phrase Desk 1.6.68 or later, Aa and the pencil share the same selection lifecycle. No additional integration switch is needed. Chat Kit also works independently. Copying and manual editing do not call models.
+With Phrase Desk 1.6.68 or later, Aa and the pencil share the same selection lifecycle; translation editing and retranslation require no additional integration switch. Copying and manual editing do not call models.
 
 ### Extension settings
 

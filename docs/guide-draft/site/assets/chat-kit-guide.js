@@ -1,5 +1,5 @@
 /** Isolated, fictional web practice. No SillyTavern connection or API traffic. */
-function mountGuide(parent,korean=false,kind="menu"){
+function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
   const t=(en,ko)=>korean?ko:en;
   const make=(tag,cls='',text='')=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=='')e.textContent=text;return e;};
   const button=(text,fn,cls='')=>{const e=make('button','ck-guide-button '+cls,text);e.type='button';e.addEventListener('click',fn);return e;};
@@ -16,12 +16,12 @@ function mountGuide(parent,korean=false,kind="menu"){
     {name:'Narrator',source:'The door opened slowly. Character A stepped inside.',translated:'문이 천천히 열렸다. 등장인물이 들어왔다.',hidden:false,swipes:1},
     {name:'Character',source:'Did you hear the bell?',translated:'',hidden:false,swipes:1,user:true},
     {name:'Narrator',source:'He turned toward the window. He smiled quietly.',translated:'그는 창가를 향해 돌아섰다. 그는 조용히 미소 지었다.',hidden:false,swipes:3},
-  ];
+  ].map(msg=>withPhrase?msg:{...msg,translated:''});
   const infoLabels={profile:t('Connection profile','연결 프로필'),model:t('Model','모델'),preset:t('Preset','프리셋'),historyTokens:'Chat History'};
   const itemLabels={undo:t('Undo edit','문장 수정 되돌리기'),copy:t('Copy original','원문 복사'),copyTranslation:t('Copy translation','번역문 복사'),swipes:t('Clean swipes','스와이프 청소'),jump:t('Jump to chat position','채팅 바로가기'),alias:t('Capture alias','이름 가리기'),connection:t('Connection settings','연결 설정'),reload:t('Refresh ST','ST 새로고침'),hide:t('Hide / unhide this message','이 메시지만 숨기기 / 해제'),rangeHide:t('Hide / unhide range','범위 숨기기 / 해제'),remove:t('Delete this message','이 메시지만 삭제'),truncate:t('Delete through latest','최신까지 삭제')};
   const defaults=()=>({contextMenu:true,mobileDoubleTap:true,selectionEdit:true,info:{profile:false,model:true,preset:true,historyTokens:true,labels:true},menu:Object.fromEntries(Object.keys(itemLabels).map(k=>[k,true]))});
   let editorSelection=null,selectionTimer=null;
-  const tab=kind==='edit'||kind==='paired'?'edit':kind==='settings'?'settings':'menu', withPhrase=kind==='paired', initialPage=['alias','connection'].includes(kind)?kind:'main';
+  const tab=kind==='edit'?'edit':kind==='settings'?'settings':'menu', initialPage=['alias','connection'].includes(kind)?kind:'main';
   let settings=defaults(),messages=cloneMessages(),selected=3,page=initialPage,opened=true,aliasOn=false,aliasMasker=null,aliasSource='Character',aliasReplacement='user',info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'},sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'},samplePresets=[],statusText='',draft=null,sampleCopy='';
   const root=make('section','ck-guide'),body=make('div','ck-guide-body'),status=make('p','ck-guide-status');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
@@ -146,7 +146,7 @@ function mountGuide(parent,korean=false,kind="menu"){
     const infoGrid=make('div','ck-guide-setting-grid');for(const [k,name] of Object.entries(infoLabels))infoGrid.append(check(name,settings.info[k],v=>{settings.info[k]=v;refreshPreview();}).label);
     infoGroup.append(infoGrid,check(t('Show information labels','정보 제목 함께 표시'),settings.info.labels,v=>{settings.info.labels=v;refreshPreview();}).label);
     const menuGroup=group(t('Menu items','메뉴 항목 표시'));
-    const menuGrid=make('div','ck-guide-setting-grid');for(const [k,name] of Object.entries(itemLabels))menuGrid.append(check(name,settings.menu[k],v=>{settings.menu[k]=v;refreshPreview();}).label);
+    const menuGrid=make('div','ck-guide-setting-grid');for(const [k,name] of Object.entries(itemLabels)){if(k==='copyTranslation'&&!withPhrase)continue;menuGrid.append(check(name,settings.menu[k],v=>{settings.menu[k]=v;refreshPreview();}).label);}
     menuGroup.append(menuGrid);
     const editGroup=group(t('Passage editing','문장 편집'));
     editGroup.append(check(t('Selection edit button','드래그 수정 버튼'),settings.selectionEdit,v=>{settings.selectionEdit=v;refreshPreview();}).label);
@@ -211,4 +211,18 @@ function mountGuide(parent,korean=false,kind="menu"){
   return ()=>{clearTimeout(selectionTimer);if(tab==='edit')document.removeEventListener('selectionchange',onDocumentSelection);root.remove();};
 }
 
-for(const target of document.querySelectorAll("[data-ck-preview]"))mountGuide(target,document.documentElement.lang==="ko",target.dataset.ckPreview);
+function mountChatKitGuide(scope,korean=false,initial=false){
+  const mode=scope.querySelector('[data-ck-mode]');if(!mode)return {enabled:()=>false,dispose:()=>{}};
+  const targets=[...scope.querySelectorAll('[data-ck-preview]')];
+  let disposers=[];
+  const render=()=>{
+    const enabled=mode.checked;
+    for(const el of scope.querySelectorAll('[data-ck-phrase]'))el.hidden=!enabled;
+    for(const el of scope.querySelectorAll('[data-ck-alone]'))el.hidden=enabled;
+    for(const fn of disposers)fn();
+    disposers=targets.map(target=>mountGuide(target,korean,target.dataset.ckPreview,enabled));
+  };
+  mode.checked=Boolean(initial);mode.addEventListener('change',render);render();
+  return {enabled:()=>mode.checked,dispose:()=>{mode.removeEventListener('change',render);for(const fn of disposers)fn();disposers=[];}};
+}
+if(document.querySelector('[data-ck-mode]'))mountChatKitGuide(document,document.documentElement.lang==='ko');
