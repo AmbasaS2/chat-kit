@@ -685,11 +685,11 @@ const UI_COPY = Object.freeze({
     "Botón de edición de selección",
     "選中文本編輯按鈕"
   ],
-  "Chat history tokens": [
-    "チャット履歴トークン",
-    "聊天记录词元",
-    "Tokens del historial del chat",
-    "聊天記錄權杖"
+  "Chat History": [
+    "チャット履歴",
+    "聊天记录",
+    "Historial del chat",
+    "聊天記錄"
   ],
   "Delete {0} message(s)? This cannot be undone.": [
     "メッセージ{0}件を削除しますか？元に戻せません。",
@@ -936,7 +936,7 @@ function visibilityMenu(target,x,y){
     }
     place(el,x,y);
 }
-const chatInfoFields=[['profile','Connection profile','연결 프로필'],['model','Model','모델'],['preset','Preset','프리셋'],['historyTokens','Chat history tokens','채팅 기록 토큰']];
+const chatInfoFields=[['profile','Connection profile','연결 프로필'],['model','Model','모델'],['preset','Preset','프리셋'],['historyTokens','Chat History','Chat History']];
 function activeModel(context){
     const api=context.mainApi??host.main_api;
     if(api==='openai')return context.getChatCompletionModel?.();
