@@ -22,7 +22,7 @@ Right-click a message on desktop. On mobile, double-tap its header or blank mess
 | Chat History | Last recorded conversation tokens included in a Chat Completion prompt, not a live total. |
 | Clean swipes | Keep only the current swipe, after confirmation. |
 | Jump to chat position | First, middle, latest or message number. |
-| Capture alias | Display-only masking. Saved messages and prompts stay unchanged. Active masking resets on chat change or reload. |
+| Capture alias | Enter multiple names separated by commas (e.g. Mina, Mina Vale); longer matches take priority. The replacement is retained. Saved messages and prompts stay unchanged, and active masking resets on chat change or reload. |
 | Connection settings | Model, preset, connection profile and sampling settings. |
 | Hide / unhide range | Inclusive first-through-here and here-through-latest ranges, even if only one message is included. |
 | Delete through latest | Selected message through the latest, including a one-message range at the end. |

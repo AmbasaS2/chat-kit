@@ -13,7 +13,7 @@ export function mountGuide(parent,korean=false){
   const select=(values,active)=>{const e=make('select','ck-guide-input');for(const v of values){const o=make('option','',v);o.value=v;e.append(o);}e.value=active;return e;};
   const cloneMessages=()=>[
     {name:'Mina',source:'The lantern was glowing.',translated:'등불이 빛나고 있었다.',hidden:false,swipes:1,user:true},
-    {name:'Elliot',source:'The door opened slowly.',translated:'문이 천천히 열렸다.',hidden:false,swipes:1},
+    {name:'Elliot',source:'The door opened slowly. Mina Vale stepped inside.',translated:'문이 천천히 열렸다. 미나 베일이 들어왔다.',hidden:false,swipes:1},
     {name:'Mina',source:'Did you hear the bell?',translated:'',hidden:false,swipes:1,user:true},
     {name:'Elliot',source:'He turned toward the window. He smiled quietly.',translated:'그는 창가를 향해 돌아섰다. 그는 조용히 미소 지었다.',hidden:false,swipes:3},
   ];
@@ -21,14 +21,19 @@ export function mountGuide(parent,korean=false){
   const itemLabels={undo:t('Undo edit','문장 수정 되돌리기'),copy:t('Copy original','원문 복사'),copyTranslation:t('Copy translation','번역문 복사'),swipes:t('Clean swipes','스와이프 청소'),jump:t('Jump to chat position','채팅 바로가기'),alias:t('Capture alias','이름 가리기'),connection:t('Connection settings','연결 설정'),reload:t('Refresh ST','ST 새로고침'),hide:t('Hide / unhide this message','이 메시지만 숨기기 / 해제'),rangeHide:t('Hide / unhide range','범위 숨기기 / 해제'),remove:t('Delete this message','이 메시지만 삭제'),truncate:t('Delete through latest','최신까지 삭제')};
   const defaults=()=>({contextMenu:true,mobileDoubleTap:true,selectionEdit:true,info:{profile:false,model:true,preset:true,historyTokens:true,labels:true},menu:Object.fromEntries(Object.keys(itemLabels).map(k=>[k,true]))});
   let editorSelection=null,selectionTimer=null;
-  let settings=defaults(),messages=cloneMessages(),selected=1,tab='menu',page='main',opened=true,device='pc',withPhrase=true,aliasOn=false,aliasSource='Mina',aliasReplacement='user',info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'},sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'},samplePresets=[],statusText='',draft=null,sampleCopy='';
+  let settings=defaults(),messages=cloneMessages(),selected=1,tab='menu',page='main',opened=true,device='pc',withPhrase=true,aliasOn=false,aliasMasker=null,aliasSource='Mina',aliasReplacement='user',info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'},sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'},samplePresets=[],statusText='',draft=null,sampleCopy='';
   const root=make('section','ck-guide'),nav=make('nav','ck-guide-nav'),body=make('div','ck-guide-body'),status=make('p','ck-guide-status');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');nav.setAttribute('role','tablist');
   parent.append(root);root.append(nav,body,status);
   function statusSet(text){statusText=text;status.textContent=text;}
   const m=()=>messages[selected]||null;
-  const masked=s=>aliasOn&&aliasSource?String(s).split(aliasSource).join(aliasReplacement):String(s);
-  function reset(){settings=defaults();messages=cloneMessages();selected=1;page='main';opened=true;aliasOn=false;aliasSource='Mina';aliasReplacement='user';info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'};sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'};samplePresets=[];draft=null;sampleCopy='';statusSet(t('Example reset.','체험 화면을 초기화했어.'));draw();}
+  const aliasNames=value=>[...new Set(String(value??'').split(/[,，]/u).map(s=>s.trim()).filter(Boolean))];
+  const compileAlias=(names,replacement)=>{
+    const pattern=new RegExp([...names].sort((a,b)=>b.length-a.length).map(name=>name.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|'),'g');
+    return value=>String(value).replace(pattern,()=>replacement);
+  };
+  const masked=s=>aliasOn&&aliasMasker?aliasMasker(s):String(s);
+  function reset(){settings=defaults();messages=cloneMessages();selected=1;page='main';opened=true;aliasOn=false;aliasMasker=null;aliasSource='Mina';aliasReplacement='user';info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'};sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'};samplePresets=[];draft=null;sampleCopy='';statusSet(t('Example reset.','체험 화면을 초기화했어.'));draw();}
   function setTab(next){clearTimeout(selectionTimer);editorSelection=null;tab=next;page='main';opened=true;draft=null;statusSet('');draw();}
   const navItems=[['menu',t('Message menu','메시지 메뉴')],['edit',t('Edit passage','문장 수정')],['settings',t('Extension settings','확장 설정')]];
   function drawNav(){nav.replaceChildren();for(const [id,txt] of navItems){const b=button(txt,()=>setTab(id));b.setAttribute('role','tab');b.setAttribute('aria-selected',String(id===tab));nav.append(b);}}
@@ -99,10 +104,10 @@ export function mountGuide(parent,korean=false){
       const number=field(String(selected),'number');number.min='0';number.max=String(messages.length-1);box.append(label(t('Message number','메시지 번호'),number),button(t('Go','이동'),()=>jump(Number(number.value))));return;
     }
     if(page==='alias'){
-      headBack(box,itemLabels.alias);const from=field(aliasSource),to=field(aliasReplacement);
-      box.append(label(t('Name to hide','대상 이름'),from),label(t('Display as','표시할 이름'),to),note(t('Display only; saved messages and prompts are unchanged. The replacement is remembered, but masking resets on chat changes or reload.','화면 표시만 바뀌어. 저장된 메시지와 프롬프트는 그대로야. 표시할 이름은 저장되며 채팅 전환·새로고침 시 가리기는 해제돼.')));
+      headBack(box,itemLabels.alias);const from=field(aliasSource),to=field(aliasReplacement);from.placeholder='Mina, Mina Vale';
+      box.append(label(t('Names to hide (comma-separated)','대상 이름 (쉼표로 구분)'),from),label(t('Display as','표시할 이름'),to),note(t('Separate names with commas (Mina, Mina Vale). Longer matches take priority. Display only; saved messages and prompts are unchanged. The replacement is remembered, but masking resets on chat changes or reload.','쉼표로 여러 이름을 구분해. (Mina, Mina Vale) 겹치면 긴 이름을 우선 적용해. 저장된 메시지와 프롬프트는 그대로이며 채팅 전환·새로고침 시 가리기 상태만 해제돼.')));
       const actions=row();if(aliasOn)actions.append(button(t('Unmask','해제'),()=>{aliasOn=false;page='main';draw();}));
-      actions.append(button(t('Apply','적용'),()=>{if(!from.value.trim()||!to.value.trim())return;aliasSource=from.value.trim();aliasReplacement=to.value.trim();aliasOn=true;page='main';statusSet(t('Display alias applied.','표시할 이름을 적용했어.'));draw();},'primary'));box.append(actions);return;
+      actions.append(button(t('Apply','적용'),()=>{const names=aliasNames(from.value);if(!names.length||!to.value.trim())return;aliasSource=names.join(', ');aliasReplacement=to.value.trim();aliasMasker=compileAlias(names,aliasReplacement);aliasOn=true;page='main';statusSet(t('Display alias applied.','표시할 이름을 적용했어.'));draw();},'primary'));box.append(actions);return;
     }
     if(page==='visibility'){
       headBack(box,itemLabels.rangeHide);
