@@ -22,7 +22,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
   const defaults=()=>({contextMenu:true,mobileDoubleTap:true,selectionEdit:true,info:{profile:false,model:true,preset:true,historyTokens:true,labels:true},menu:Object.fromEntries(Object.keys(itemLabels).map(k=>[k,true]))});
   let editorSelection=null,selectionTimer=null;
   const tab=kind==='edit'?'edit':kind==='settings'?'settings':'menu', initialPage=['alias','connection'].includes(kind)?kind:'main';
-  let settings=defaults(),messages=cloneMessages(),selected=3,page=initialPage,opened=true,aliasOn=false,aliasMasker=null,aliasSource='Character',aliasReplacement='user',info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'},sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'},samplePresets=[],statusText='',draft=null,sampleCopy='';
+  let settings=defaults(),messages=cloneMessages(),selected=3,page=initialPage,opened=true,aliasOn=false,aliasMasker=null,aliasSource='Character',aliasReplacement='user',info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'},sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'},samplePresets=[],statusText='',draft=null;
   const root=make('section','ck-guide'),body=make('div','ck-guide-body'),status=make('p','ck-guide-status');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');
   parent.append(root);root.append(body,status);
@@ -34,7 +34,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
     return value=>String(value).replace(pattern,()=>replacement);
   };
   const masked=s=>aliasOn&&aliasMasker?aliasMasker(s):String(s);
-  function reset(){window.getSelection()?.removeAllRanges();settings=defaults();messages=cloneMessages();selected=3;page=initialPage;opened=true;aliasOn=false;aliasMasker=null;aliasSource='Character';aliasReplacement='user';info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'};sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'};samplePresets=[];draft=null;sampleCopy='';statusSet(t('Example reset.','체험 화면을 초기화했습니다.'));draw();}
+  function reset(){window.getSelection()?.removeAllRanges();settings=defaults();messages=cloneMessages();selected=3;page=initialPage;opened=true;aliasOn=false;aliasMasker=null;aliasSource='Character';aliasReplacement='user';info={profile:'Story profile',model:'Example model',preset:'Story',historyTokens:'16,566t'};sampling={temperature:'0.8',top_p:'0.9',max_tokens:'1024'};samplePresets=[];draft=null;statusSet(t('Example reset.','체험 화면을 초기화했습니다.'));draw();}
   const showMenu=i=>{if(!messages[i])return;selected=i;opened=true;page='main';draw();};
   function chatView(){
     const chat=make('div','ck-guide-chat');
@@ -67,7 +67,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
   function divider(box){if(box.childElementCount&&!box.lastElementChild.classList.contains('ck-guide-line'))box.append(make('div','ck-guide-line'));}
   function submenu(id){page=id;draw();}
   function confirmDialog(txt,fn,action){page='confirm';draw();const box=body.querySelector('.ck-guide-popup');box.replaceChildren(title(txt));const actions=row();actions.append(button(t('Cancel','취소'),()=>{page='main';draw();}),button(action,()=>{fn();page='main';draw();},'danger'));box.append(actions);}
-  async function copy(text,translated){sampleCopy=text;try{await navigator.clipboard.writeText(text);statusSet(translated?t('Translation copied.','번역문을 복사했습니다.'):t('Original copied.','원문을 복사했습니다.'));}catch{statusSet(t('Clipboard unavailable; the exact text is shown below.','클립보드에 접근할 수 없어 아래에 복사할 텍스트를 표시합니다.'));}draw();}
+  function copy(){statusSet(t('Copies to the clipboard.','클립보드에 복사됩니다.'));}
   function hideRange(a,b,unhide){let count=0;for(let i=a;i<=b;i++){const msg=messages[i];if(msg&&msg.hidden!==!unhide){msg.hidden=!unhide;count++;}}statusSet((unhide?t('Restored: ','숨김 해제: '):t('Hidden: ','숨김: '))+count);page='main';draw();}
   function removeRange(a,b){const count=b-a+1;messages.splice(a,count);selected=Math.max(0,Math.min(selected,messages.length-1));statusSet(t('Deleted: ','삭제: ')+count);}
   function jump(i){if(!Number.isInteger(i)||!messages[i])return;selected=i;page='main';opened=false;statusSet(t('Moved to message #','메시지 번호 #')+i);draw();body.querySelector('.ck-guide-message[aria-current="true"]')?.scrollIntoView({block:'nearest'});}
@@ -79,8 +79,8 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
     }
     const add=(k,glyph,fn,opts={})=>{if(settings.menu[k])box.append(menuItem(itemLabels[k],glyph,fn,opts));};
     if(msg.undo)add('undo','↶',()=>{Object.assign(msg,msg.undo);delete msg.undo;statusSet(t('Edit undone.','수정을 되돌렸습니다.'));draw();});
-    add('copy','⧉',()=>copy(msg.source,false));
-    if(msg.translated)add('copyTranslation','⧉',()=>copy(msg.translated,true));
+    add('copy','⧉',copy);
+    if(msg.translated)add('copyTranslation','⧉',copy);
     if(msg.swipes>1)add('swipes','⌫',()=>confirmDialog(t('Keep the current swipe only?','현재 스와이프만 남기시겠습니까?'),()=>{msg.swipes=1;statusSet(t('Only the current swipe remains.','현재 스와이프만 남겼습니다.'));},itemLabels.swipes));
     add('jump','↕',()=>submenu('jump'),{sub:true});add('alias','◉',()=>submenu('alias'),{sub:true});add('connection','⚙',()=>submenu('connection'),{sub:true});add('reload','↻',()=>confirmDialog(t('Reset the example screen?','체험 화면을 새로고침하시겠습니까?'),()=>{aliasOn=false;statusSet(t('Example refreshed.','체험 화면을 새로고침했습니다.'));},itemLabels.reload));
     if(settings.menu.hide||settings.menu.rangeHide)divider(box);
@@ -134,7 +134,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
     const top=row('ck-guide-top');top.append(button(t('Reset example','초기화'),reset));
     const split=make('div','ck-guide-split'),stage=make('div','ck-guide-stage'),box=make('div','ck-guide-popup');
     stage.append(chatView());popup(box);split.append(stage,box);body.append(top,split);
-    if(sampleCopy){const p=area(sampleCopy,2);p.readOnly=true;body.append(label(t('Copied text preview','복사할 텍스트 미리보기'),p));}
+
   }
   function settingsDemo(){
     const split=make('div','ck-guide-split'),form=make('div','ck-guide-settings'),preview=make('div','ck-guide-popup');
@@ -190,7 +190,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
       clearTimeout(selectionTimer);editor.hidden=false;editor.replaceChildren(title(t('Edit selected text','문장 수정')));window.getSelection()?.removeAllRanges();buttons.replaceChildren();
       const orig=area(d.source,3),trans=area(d.translation,3);trans.readOnly=!d.paired;
       editor.append(label(t('Original','원문'),orig));if(d.translation)editor.append(label(d.paired?t('Translation','번역문'):t('Translation (reference)','번역문 (참고용)'),trans));
-      const fork=check(t('Save as new swipe','새 스와이프로 저장'),false),retranslate=check(t('Retranslate after saving (optional API request)','저장 후 재번역 (선택 시 API 호출)'),false);
+      const fork=check(t('Save edited text as a new swipe','수정문을 새 스와이프로 저장'),false),retranslate=check(t('Retranslate after saving (optional API request)','저장 후 재번역 (선택 시 API 호출)'),false);
       editor.append(fork.label);if(msg.translated)editor.append(retranslate.label);
       const actions=row();let instruction=null;
       const ai=button(t('AI edit','AI 수정'),()=>{
@@ -198,7 +198,7 @@ function mountGuide(parent,korean=false,kind="menu",withPhrase=false){
         if(!instruction.value.trim())return;orig.value='He offered a quiet smile.';fork.input.checked=true;statusSet(t('Fictional AI result; no API call was made.','예시 AI 수정 결과입니다. 실제 API는 호출하지 않았습니다.'));
       });actions.append(button(t('Cancel','취소'),closeEditor),ai,button(t('Save','저장'),()=>{
         const next=msg.source.slice(0,d.start)+orig.value+msg.source.slice(d.end);if(!next.trim()){statusSet(t('Use the message menu to delete the entire message.','메시지 전체 삭제는 메시지 메뉴를 사용하세요.'));return;}
-        if(fork.input.checked&&orig.value===d.source){statusSet(t('Change the original before creating a new swipe.','새 스와이프로 저장하려면 원문을 수정하세요.'));return;}
+        if(fork.input.checked&&orig.value===d.source){statusSet(t('Change the original before creating a new swipe.','수정문을 새 스와이프로 저장하려면 원문을 수정하세요.'));return;}
         if(fork.input.checked&&d.paired&&trans.value!==d.translation){statusSet(t('Save the original as a new swipe first, then edit the translation.','새 스와이프로 원문을 먼저 저장한 뒤 번역문을 수정하세요.'));return;}
         msg.undo={source:msg.source,translated:msg.translated,swipes:msg.swipes};msg.source=next;if(fork.input.checked){msg.swipes++;msg.translated='';}else if(d.paired){msg.translated=msg.translated.replace(d.translation,trans.value);}content.textContent=msg.source;translated.textContent=msg.translated;header.lastElementChild.textContent=msg.swipes+' '+t('swipes','스와이프');closeEditor();statusSet(retranslate.input.checked?t('Saved. Retranslation was simulated, not sent.','저장했습니다. 재번역은 체험으로만 처리했습니다.'):t('Saved in the example.','체험 메시지에 저장했습니다.'));
       },'primary'));editor.append(actions,note(t('Empty the original field to delete only the selected passage. A real AI edit requires an active Chat Completion connection.','원문을 비우고 저장하면 선택한 부분만 삭제됩니다. AI 수정에는 Chat Completion 연결이 필요합니다.')));

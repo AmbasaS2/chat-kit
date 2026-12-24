@@ -20,7 +20,7 @@ Separate names with commas; longest matches take priority. Saved chats and promp
 
 ### Passage editing
 
-Edit the selected original or a verified translation. Save as a new swipe is available on a swipeable latest AI message. AI editing requires Chat Completion.
+Edit the selected original or a verified translation. Saving edited text as a new swipe is available on a swipeable latest AI message. AI editing requires Chat Completion.
 
 With Phrase Desk 1.6.68 or later, Aa and the pencil share the same selection lifecycle; translation editing and retranslation require no additional integration switch. Copying and manual editing do not call models.
 
