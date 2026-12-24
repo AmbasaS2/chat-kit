@@ -422,12 +422,12 @@ try{
         const style=await original.evaluate(e=>[getComputedStyle(e).whiteSpace,getComputedStyle(e).overflowWrap]);
         assert.deepEqual(style,['pre-wrap','anywhere']);
         await original.fill('The sun rose. The long night was quiet.');
-        await p.getByRole('button',{name:'원문 저장',exact:true}).click();
+        await p.getByRole('button',{name:'저장',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[3].mes==='The sun rose. The long night was quiet.');
         await selectTranslation();
-        await p.getByRole('button',{name:'번역문 저장',exact:true}).waitFor();
-        await p.locator('.ck-editor textarea').first().fill('해가 떠올랐다. 긴 밤은 조용했다.');
-        await p.getByRole('button',{name:'번역문 저장',exact:true}).click();
+        await p.getByRole('button',{name:'저장',exact:true}).waitFor();
+        await p.locator('.ck-editor textarea').nth(1).fill('해가 떠올랐다. 긴 밤은 조용했다.');
+        await p.getByRole('button',{name:'저장',exact:true}).click();
         await p.waitForFunction(()=>document.querySelector('[mesid="3"] .mes_text').textContent.startsWith('해가'));
         assert.equal(await p.evaluate(()=>fixtureChat[3].mes),'The sun rose. The long night was quiet.');
         assert.equal(await p.evaluate(()=>fixtureChat[3].extra.display_text),'해가 떠올랐다. 긴 밤은 조용했다.');
@@ -443,7 +443,7 @@ try{
         await selectTranslation();
         await p.locator('.ck-original-full').fill('The sun shone. The long night was quiet.');
         await p.getByLabel('수정문을 새 스와이프로 저장',{exact:true}).check();
-        await p.getByRole('button',{name:'원문 저장',exact:true}).click();
+        await p.getByRole('button',{name:'저장',exact:true}).click();
         await p.waitForFunction(()=>fixtureChat[3].swipe_id===1);
         assert.equal(await p.evaluate(()=>fixtureChat[3].swipes[0]),'The sun rose. The long night was quiet.');
         assert.equal(await p.evaluate(()=>fixtureChat[3].swipe_info[0].extra.display_text),'별이 떠올랐다. 긴 밤은 조용했다.');
@@ -530,6 +530,37 @@ try{
         await p.waitForFunction(()=>fixtureChat[3].swipe_id===3);
         assert.equal(await p.evaluate(()=>fixtureChat[3].swipe_info[2].extra.display_text),'별이 빛났다.');
         assert.equal(await p.evaluate(()=>fixtureChat[3].mes),'The stars sparkled.');
+
+        // Verified reverse edit: the checkbox requests exactly one model call.
+        await p.evaluate(async()=>{
+            const {hashText}=await import('/scripts/extensions/third-party/chat-kit/core.js');
+            const m=fixtureChat[3],source=m.mes,key=hashText(source),ko='별이 반짝였다.';
+            m.extra={display_text:ko,phraseDesk:{activeKey:key,variants:{[key]:{original:source,activeMode:'full',canonical:{source,sourceHash:key,complete:true,units:[{start:0,end:source.length,sourceText:source,ko}]}}}}};
+            fixtureRender();
+        });
+        await selectTranslation();
+        await p.locator('.ck-editor textarea').nth(1).fill('별이 희미하게 빛났다.');
+        const reverse=p.getByLabel('저장 후 원문에 반영 (선택 시 API 호출)',{exact:true});
+        assert.equal(await reverse.isEnabled(),true);await reverse.check();
+        await p.getByRole('button',{name:'저장',exact:true}).click();
+        await p.waitForFunction(()=>window.fixtureRequestCount===6);
+        assert.equal(await p.evaluate(()=>JSON.parse(fixtureRewriteMessages[1].content).selected),'The stars sparkled.');
+        await p.evaluate(()=>fixtureResolveRewrite('The stars glimmered.'));
+        await p.waitForFunction(()=>fixtureChat[3].mes==='The stars glimmered.'&&fixtureChat[3].extra.display_text==='별이 희미하게 빛났다.');
+        await selectTranslation();
+        await p.locator('.ck-editor textarea').first().fill('The stars faded.');
+        await p.locator('.ck-editor textarea').nth(1).fill('별이 희미해졌다.');
+        assert.equal(await p.getByLabel('저장 후 재번역 (선택 시 API 호출)',{exact:true}).isDisabled(),true);
+        await p.getByRole('button',{name:'저장',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[3].mes==='The stars faded.'&&fixtureChat[3].extra.display_text==='별이 희미해졌다.');
+        assert.equal(await p.evaluate(()=>window.fixtureRequestCount),6);
+        await selectTranslation();
+        await p.locator('.ck-editor textarea').nth(1).fill('별빛이 사라졌다.');
+        assert.equal(await reverse.isChecked(),false);
+        await p.getByRole('button',{name:'저장',exact:true}).click();
+        await p.waitForFunction(()=>fixtureChat[3].extra.display_text==='별빛이 사라졌다.');
+        assert.equal(await p.evaluate(()=>fixtureChat[3].mes),'The stars faded.');
+        assert.equal(await p.evaluate(()=>window.fixtureRequestCount),6);
 
         await menu(2);await p.getByRole('button',{name:'이 메시지만 삭제',exact:true}).click();await p.getByRole('button',{name:'삭제',exact:true}).click();await p.waitForFunction(()=>fixtureChat.length===3);
         assert.deepEqual(errors,[]);await p.close();console.log(width+'px: compact contextual menu, touch, settings, connection, edit and synchronous companion passed');

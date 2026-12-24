@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rewriteMessages,rewriteResult,appendManualSwipe} from '../edit-actions.js';
+import {rewriteMessages,reverseMessages,rewriteResult,appendManualSwipe} from '../edit-actions.js';
 import {canFork,snapshot} from '../core.js';
 
 test('rewrite sends only a bounded passage, neighboring message text and instruction',()=>{
@@ -36,4 +36,13 @@ test('if native switching fails without switching, only the newly added branch i
     const f=fixture();f.host.swipe=async()=>{};
     await assert.rejects(()=>appendManualSwipe({...f,next:'new'}));
     assert.deepEqual(f.m.swipes,['old']);assert.equal(f.m.swipe_info[0].extra.display_text,'translated');
+});
+
+test('reverse edit uses only the verified original and edited translation, preserving surrounding text',()=>{
+    const source='He paused. He smiled.',span={start:11,end:21,text:'He smiled.'};
+    const messages=reverseMessages(source,span,'그는 미소 지었다.','그는 웃었다.');
+    assert.deepEqual(JSON.parse(messages[1].content),{before:'He paused. ',selected:'He smiled.',after:'',previousTranslation:'그는 미소 지었다.',translation:'그는 웃었다.'});
+    assert.equal(rewriteResult('{"replacement":"He laughed."}',source,span),'He laughed.');
+    assert.throws(()=>reverseMessages(source,{...span,start:0},'그는 미소 지었다.','그는 웃었다.'));
+    assert.throws(()=>reverseMessages(source,span,'**미소**','웃었다.'));
 });

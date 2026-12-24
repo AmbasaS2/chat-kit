@@ -19,6 +19,18 @@ const UI_COPY = Object.freeze({
     "No se pudo completar la operación. Revisa el chat o los ajustes actuales.",
     "無法完成操作。請檢查當前聊天或設定。"
   ],
+  "Apply to original after saving (optional API request)": [
+    "保存後に原文へ反映（選択時にAPIを使用）",
+    "保存后同步到原文（选中时调用 API）",
+    "Aplicar al original al guardar (solicitud API opcional)",
+    "儲存後同步至原文（選取時呼叫 API）"
+  ],
+  "Could not apply the translation to the original. No edit was saved.": [
+    "翻訳を原文に反映できませんでした。変更は保存されていません。",
+    "无法将译文同步到原文。未保存修改。",
+    "No se pudo aplicar la traducción al original. No se guardaron los cambios.",
+    "無法將譯文同步至原文。未儲存修改。"
+  ],
   "Back": [
     "戻る",
     "返回",
@@ -771,7 +783,7 @@ async function run(command){
 function findMessage(target){return target?.closest?.('#chat .mes[mesid]')||null;}
 function mounted(index){return document.querySelector('#chat .mes[mesid="'+index+'"]');}
 function targetFor(mes){const n=Number(mes?.getAttribute('mesid'));return Number.isInteger(n)&&n>=0?snapshot(scope(),n):null;}
-function removePopup(){popup?.remove();popup=null;popupAnchor=null;}
+function removePopup(){popup?._ckSaveAbort?.abort();popup?.remove();popup=null;popupAnchor=null;}
 function removePencil(){pencil?.remove();pencil=null;selectionJob=null;pairedBubble?.classList.remove('ck-paired','ck-paired-right');pairedBubble=null;}
 function coordinatedSelection(){const sync=globalThis[PD_SYNC];return typeof sync?.dismiss==='function'?sync:null;}
 function clearLocalSelection(){clearTimeout(selectionTimer);selectionTimer=null;removePencil();}
@@ -1368,7 +1380,7 @@ function undoRecord(target){
         const unit=activeCanonical(target.msg)?.record?.units?.[record.unitIndex];
         if(!unit||unit.ko!==record.newTranslation)return null;
     }
-    if(record.kind==='native-display'){
+    if(record.kind==='native-display'||record.kind==='independent'){
         const view=translationView(target.msg);
         if(!view||view.base!==record.afterDisplay)return null;
     }
@@ -1380,6 +1392,11 @@ async function undoEdit(target){
         let pair=null;
         if(record.kind==='paired'){
             pair=globalThis[BRIDGE]?.prepare?.({message:target.msg,source:target.source,nextSource:record.beforeSource,unitIndex:record.unitIndex,translation:record.oldTranslation});
+            if(!pair)return notify(tr('The translation changed. Undo is unavailable.','번역문이 변경되어 되돌릴 수 없습니다.'),'warning');
+        }
+        if(record.kind==='independent'){
+            pair=globalThis[BRIDGE]?.prepareIndependent?.({message:target.msg,source:target.source,nextSource:record.beforeSource,
+                display:record.afterDisplay,nextDisplay:record.beforeDisplay});
             if(!pair)return notify(tr('The translation changed. Undo is unavailable.','번역문이 변경되어 되돌릴 수 없습니다.'),'warning');
         }
         if(record.kind==='native-display'){
@@ -1413,26 +1430,6 @@ async function copyTranslation(target){
     if(text===null)return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
     await copyText(text);
     notify(tr('Translation copied.','번역문을 복사했습니다.'),'success');
-}
-async function saveDisplay(job,value){
-    const {target,displaySpan}=job,view=translationView(target.msg);
-    if(!displaySpan||!view||view.key!==job.view?.key||view.text!==job.view.text)return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
-    const next=replaceSpan(view.text,displaySpan,value);
-    if(next==null||!next.trim())return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
-    if(next===view.text&&!view.patch){removePopup();return;}
-    let prepared=null;
-    try{prepared=globalThis[BRIDGE]?.prepareDisplay?.({message:target.msg,source:target.source,
-        display:view.base,nextDisplay:next});}catch{}
-    if(!prepared)return notify(tr('Phrase Desk could not accept this correction. Refresh or update Phrase Desk and try again.','Phrase Desk에 번역문을 저장할 수 없습니다. 업데이트 또는 새로고침 후 다시 시도해 주세요.'),'warning');
-    removePopup();
-    try{await withTarget(target,async()=>{
-        // Native translation storage is authoritative. Remove an older local
-        // patch only after its visible result is included in the new commit.
-        await mutateSource(target,target.source,prepared);
-        if(view.patch){removeLegacyOverlay(target.msg,view.key);await host.saveChatConditional();}
-        if(next!==view.text)history.push(historyRecord(target,target.source,{kind:'native-display',beforeDisplay:view.text,afterDisplay:next}));
-        notify(tr('Translation saved.','번역문을 저장했습니다.'),'success');
-    });}catch{notify(errorText(),'error');}
 }
 function editCheck(el,label,checked=false){
     const row=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=checked;
@@ -1501,112 +1498,189 @@ async function beginRewrite(job,draft){
     }
 }
 function canSaveFork(target){return canFork(target,scope().chat)&&!!host.isSwipingAllowed?.();}
-async function saveFork(target,next,retranslate){
+function requestRetranslation(message,index){
+    const btn=mounted(index)?.querySelector('.pd-message-translate-btn'),bridge=globalThis[BRIDGE];
+    if(btn&&typeof bridge?.retranslate==='function'){
+        if(bridge.retranslate({message,source:sourceOf(message),button:btn}))return;
+    }else if(btn){btn.click();return;}
+    notify(tr('Use Phrase Desk to retranslate this message.','Phrase Desk에서 이 메시지를 다시 번역해 주세요.'),'warning');
+}
+async function saveFork(target,next,retranslate,paired=null){
     const {appendManualSwipe}=await import('./edit-actions.js');
     const index=target.index,anchor=captureScroll(index);
     const same=()=>scope().chat===target.chat&&scope().chatId===target.chatId&&target.chat[index]===target.msg;
     const id=await appendManualSwipe({host,target,next,isCurrent:()=>current(scope(),target)&&!generation()&&!document.querySelector('#curEditTextarea, .edit_textarea'),isSameChat:same});
     restoreScroll(anchor,index);
+    if(paired){
+        if(!same()||target.msg.swipe_id!==id||sourceOf(target.msg)!==next)throw Error('Swipe changed');
+        paired.commitFork(id);
+        host.updateMessageBlock(index,target.msg);
+        await emit('MESSAGE_UPDATED',index);
+        await host.saveChatConditional();
+    }
     if(retranslate){
         // Allow the existing swipe-render hook to reattach the translation button.
         await new Promise(resolve=>setTimeout(resolve,70));
         if(same()&&target.msg.swipe_id===id&&sourceOf(target.msg)===next){
-            const btn=mounted(index)?.querySelector('.pd-message-translate-btn');
-            if(btn)btn.click();else notify(tr('Use Phrase Desk to translate this swipe.','Phrase Desk에서 새 스와이프를 번역해 주세요.'));
+            requestRetranslation(target.msg,index);
         }
     }
     notify(tr('Saved as a new swipe.','새 스와이프로 저장했습니다.'),'success');
 }
 function openEditor(job,draft=null){
     if(!current(scope(),job.target)||blocked()){notify(tr('The selected message changed.','선택한 메시지가 변경되었습니다.'),'warning');return;}
-    if(!job.span){openManualEditor(job);return;}
     getSelection()?.removeAllRanges();
     const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
-    const orig=node('textarea','ck-text');orig.rows=5;orig.value=draft?.original??job.span.text;
-    const origLabel=node('label','ck-label',tr('Original','원문'));origLabel.append(orig);el.append(origLabel);
+    const target=job.target,manual=!job.span,span=job.span??{start:0,end:target.source.length,text:target.source};
+    const orig=node('textarea',manual?'ck-text ck-original-full':'ck-text');orig.rows=manual?7:5;orig.value=draft?.original??span.text;
+    field(el,manual?tr('Full original (no verified match)','원문 전체 (자동 대응 없음)'):tr('Original','원문'),orig);
     let translated=null;
-    const bridge=globalThis[BRIDGE];
-    const canonical=job.span.canonical;
-    const canPair=!job.corrected&&!job.view?.patch&&job.span.translation!=null&&job.span.unitIndex!=null&&!canonical?.state?.manualDisplayEdits?.[canonical?.mode]&&typeof bridge?.prepare==='function';
-    if(job.span.translation!=null||job.displaySpan){
-        translated=node('textarea','ck-text');translated.rows=5;translated.value=draft?.translation??(canPair?job.span.translation:(job.displaySpan?.text??job.span.translation));translated.readOnly=!canPair&&!job.displaySpan;
-        const label=node('label','ck-label',job.displaySpan?(job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문')):job.span.manual?tr('Selected text','선택한 문장'):tr('Translation','번역문'));label.append(translated);el.append(label);
-        if(translated.readOnly&&!job.span.manual)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
+    const bridge=globalThis[BRIDGE],canonical=span.canonical;
+    const canPair=!manual&&!job.corrected&&!job.view?.patch&&span.translation!=null&&span.unitIndex!=null&&
+        canonical?.record?.complete&&!canonical.record.partial&&!canonical?.state?.manualDisplayEdits?.[canonical?.mode]&&typeof bridge?.prepare==='function';
+    const initialTranslation=canPair?span.translation:(job.displaySpan?.text??span.translation);
+    if(initialTranslation!=null){
+        translated=node('textarea','ck-text');translated.rows=5;translated.value=draft?.translation??initialTranslation;
+        translated.readOnly=!canPair&&!job.displaySpan;
+        field(el,job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문'),translated);
+        if(translated.readOnly)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
     }
     let instruction=null;
     const fork=forkOption(el,job,draft);
     let forkTouched=!!draft;
     fork?.addEventListener('change',()=>{forkTouched=true;});
-    let retranslate=null;
-    if(job.target.msg.extra?.phraseDesk||job.target.msg.extra?.phraseDeskOriginal){
-        retranslate=editCheck(el,tr('Retranslate after saving (optional API request)','저장 후 재번역 (선택 시 API 호출)'),!!draft?.retranslate);
-    }
+    const hasPD=!!(target.msg.extra?.phraseDesk||target.msg.extra?.phraseDeskOriginal);
+    const forwardLabel=tr('Retranslate after saving (optional API request)','저장 후 재번역 (선택 시 API 호출)');
+    const reverseLabel=tr('Apply to original after saving (optional API request)','저장 후 원문에 반영 (선택 시 API 호출)');
+    const sync=hasPD?editCheck(el,forwardLabel,!!draft?.retranslate):null;
+    let direction='forward';
+    const changes=()=>({sourceChanged:orig.value!==span.text,translationChanged:!!translated&&!translated.readOnly&&translated.value!==initialTranslation});
+    const syncOptions=()=>{
+        const {sourceChanged,translationChanged}=changes();
+        const nextDirection=translationChanged&&!sourceChanged?'reverse':'forward';
+        if(sync){
+            if(direction!==nextDirection){sync.checked=false;direction=nextDirection;}
+            sync.nextElementSibling.textContent=direction==='reverse'?reverseLabel:forwardLabel;
+            sync.disabled=translationChanged?(sourceChanged||!canPair||host.main_api!=='openai'):!sourceChanged;
+            if(sync.disabled)sync.checked=false;
+        }
+        if(fork){
+            // Do not clear a user's new-swipe choice while AI editing is being prepared.
+            fork.disabled=translationChanged&&!sourceChanged&&!(direction==='reverse'&&sync?.checked);
+            if(fork.disabled)fork.checked=false;
+        }
+    };
+    orig.addEventListener('input',syncOptions);translated?.addEventListener('input',syncOptions);sync?.addEventListener('change',syncOptions);
     const actions=node('div','ck-actions');
     const revealInstruction=()=>{
         instruction=node('textarea','ck-text ck-instruction');instruction.rows=2;
         instruction.maxLength=1500;instruction.value=draft?.instruction??'';
         const label=node('label','ck-label ck-instruction-row',tr('Edit instruction','수정 지시'));
-        label.append(instruction);el.insertBefore(label,fork?.closest('label')||retranslate?.closest('label')||actions);
+        label.append(instruction);el.insertBefore(label,fork?.closest('label')||sync?.closest('label')||actions);
     };
     const ai=button(draft?tr('Rewrite','재작성'):tr('AI edit','AI 수정'),()=>{
-        if(!settings.selectionEdit)return;
+        if(!settings.selectionEdit||manual)return;
         if(!instruction){
             revealInstruction();ai.textContent=tr('Rewrite','재작성');
-            if(fork&&!forkTouched&&canSaveFork(job.target))fork.checked=true;
+            if(fork&&!forkTouched&&!fork.disabled&&canSaveFork(target))fork.checked=true;
             placeEditor(el);instruction.focus({preventScroll:true});return;
         }
-        void beginRewrite(job,{original:orig.value,translation:translated?.value,instruction:instruction.value,newSwipe:!!fork?.checked,retranslate:!!retranslate?.checked});
+        void beginRewrite(job,{original:orig.value,translation:translated?.value,instruction:instruction.value,newSwipe:!!fork?.checked,retranslate:direction==='forward'&&!!sync?.checked});
     });
-    actions.append(button(tr('Cancel','취소'),removePopup),ai,button(tr('Save','저장'),async()=>{
-        if(!current(scope(),job.target)||blocked()){removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
-        const deleting=!orig.value.trim();
-        const next=replaceSpan(job.target.source,job.span,deleting?'':orig.value);
+    const save=button(tr('Save','저장'),async()=>{
+        if(!current(scope(),target)||blocked()){if(!el._ckSaveAbort)removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
+        const {sourceChanged,translationChanged}=changes();
+        let next=replaceSpan(target.source,span,orig.value.trim()?orig.value:'');
         if(next==null)return notify(tr('Keep protected formatting, or select a complete formatted span.','서식이 보호된 구간입니다. 서식을 유지하거나 완전한 강조 구간을 선택해 주세요.'),'warning');
         if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
-        const translationChanged=!!translated&&!translated.readOnly&&translated.value!==(canPair?job.span.translation:job.displaySpan?.text);
-        if(fork?.checked){
-            if(!canSaveFork(job.target))return notify(tr('Enable swipes on the latest character message to save a new swipe.','ST에서 최신 AI 메시지의 스와이프가 활성화되어야 합니다.'),'warning');
-            if(translationChanged)return notify(tr('Save the original as a new swipe first, then edit its translation.','새 스와이프로 원문을 먼저 저장한 뒤 번역문을 수정해 주세요.'),'warning');
-            if(next===job.target.source)return notify(tr('Change the original before creating a new swipe.','원문을 수정한 뒤 새 스와이프로 저장해 주세요.'),'warning');
-            removePopup();
-            try{await withTarget(job.target,()=>saveFork(job.target,next,!!retranslate?.checked));}catch{notify(errorText(),'error');}
-            return;
-        }
-        if(translationChanged&&!canPair){
-            if(next!==job.target.source)return notify(tr('Save original and display edits separately.','원문 수정과 번역문 수정은 따로 저장해 주세요.'),'warning');
-            return saveDisplay(job,translated.value);
-        }
-        if(next===job.target.source&&!translationChanged){removePopup();return;}
-        let paired=null;
+        if(next===target.source&&!translationChanged){removePopup();return;}
+        const reverse=translationChanged&&!sourceChanged&&direction==='reverse'&&!!sync?.checked&&canPair;
+        const forward=sourceChanged&&!translationChanged&&direction==='forward'&&!!sync?.checked;
+        const newSwipe=!!fork?.checked,translation=translated?.value;
+        if(newSwipe&&!canSaveFork(target))return notify(tr('Enable swipes on the latest character message to save a new swipe.','ST에서 최신 AI 메시지의 스와이프가 활성화되어야 합니다.'),'warning');
+        const view=translationView(target.msg);
+        let nextDisplay=view?.text;
         if(translationChanged){
-            if(deleting||!translated.value.trim()||!compatibleMarkup(job.span.translation,translated.value))return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
-            try{paired=bridge.prepare({message:job.target.msg,source:job.target.source,nextSource:next,unitIndex:job.span.unitIndex,translation:translated.value});}catch{}
-            if(!paired){
-                if(next===job.target.source&&job.view&&!job.fullDisplay){
-                    const whole=originalSpan(job.view.text,job.span.translation,job.context);
-                    if(whole)return saveDisplay({...job,displaySpan:whole},translated.value);
-                }
-                return notify(tr('The edited pair cannot be aligned safely. Edit the fields separately.','원문과 번역문을 따로 수정해 주세요.'),'warning');
-            }
+            if(!translation.trim()||!compatibleMarkup(initialTranslation,translation))
+                return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
+            if(!view||view.key!==job.view?.key||view.text!==job.view.text)
+                return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
+            const displaySpan=canPair?originalSpan(view.text,initialTranslation,job.context):job.displaySpan;
+            nextDisplay=displaySpan&&replaceSpan(view.text,displaySpan,translation);
+            // The native canonical bridge may render an aligned pair even if the
+            // exact displayed projection has different formatting.
+            if(!canPair&&(!nextDisplay||!nextDisplay.trim()))return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
         }
-        const wantsRetranslation=!!retranslate?.checked&&!paired;
-        removePopup();
+        let committing=false;
+        const controller=reverse?new AbortController():null;
+        if(controller)el._ckSaveAbort=controller;
+        save.disabled=true;ai.disabled=true;orig.disabled=true;if(translated)translated.disabled=true;
+        if(fork)fork.disabled=true;if(sync)sync.disabled=true;
         try{
-            await withTarget(job.target,async()=>{
-                const {index}=job.target;
-                await mutateSource(job.target,next,paired);
-                history.push(historyRecord(job.target,next,paired?{kind:'paired',unitIndex:job.span.unitIndex,oldTranslation:job.span.translation,newTranslation:translated.value}:{kind:'source'}));
-                if(wantsRetranslation){
-                    const btn=document.querySelector('#chat .mes[mesid="'+index+'"] .pd-message-translate-btn');
-                    if(btn)btn.click();else notify(tr('Use Phrase Desk to retranslate this message.','Phrase Desk에서 이 메시지를 다시 번역해 주세요.'));
+            await withTarget(target,async()=>{
+                if(reverse){
+                    const {requestReverse}=await import('./edit-actions.js');
+                    const replacement=await requestReverse({host,source:target.source,span,previousTranslation:initialTranslation,translation,signal:controller.signal});
+                    controller.signal.throwIfAborted();
+                    if(popup!==el||!current(scope(),target)||generation())throw Error('Stale edit');
+                    next=replaceSpan(target.source,span,replacement);
+                    if(!next?.trim())throw Error('Invalid edit');
+                }
+                const changed=next!==target.source;
+                if(newSwipe&&!changed)return notify(tr('Change the original before creating a new swipe.','원문을 수정한 뒤 새 스와이프로 저장해 주세요.'),'warning');
+                let prepared=null,details={kind:'source'};
+                // The existing aligned bridge is authoritative. A source-only
+                // fork intentionally starts without old translation data.
+                if(translationChanged&&canPair){
+                    try{prepared=bridge.prepare({message:target.msg,source:target.source,nextSource:next,unitIndex:span.unitIndex,translation});}catch{}
+                    if(prepared)details={kind:'paired',unitIndex:span.unitIndex,oldTranslation:initialTranslation,newTranslation:translation};
+                }
+                if(translationChanged&&!prepared&&changed&&view&&nextDisplay){
+                    try{prepared=bridge?.prepareIndependent?.({message:target.msg,source:target.source,nextSource:next,display:view.base,nextDisplay});}catch{}
+                    if(prepared)details={kind:'independent',beforeDisplay:view.text,afterDisplay:nextDisplay};
+                }
+                if(translationChanged&&!prepared&&!changed&&view&&nextDisplay){
+                    try{prepared=bridge?.prepareDisplay?.({message:target.msg,source:target.source,display:view.base,nextDisplay});}catch{}
+                    if(prepared)details={kind:'native-display',beforeDisplay:view.text,afterDisplay:nextDisplay};
+                }
+                // With no requested API call, keep a verified displayed translation
+                // attached to the edited source, rather than guessing a new alignment.
+                if(!translationChanged&&!forward&&!newSwipe&&changed&&view&&typeof bridge?.prepareIndependent==='function'){
+                    if(canPair)try{prepared=bridge.prepare({message:target.msg,source:target.source,nextSource:next,unitIndex:span.unitIndex,translation:initialTranslation});}catch{}
+                    if(prepared)details={kind:'paired',unitIndex:span.unitIndex,oldTranslation:initialTranslation,newTranslation:initialTranslation};
+                    else{
+                        try{prepared=bridge.prepareIndependent({message:target.msg,source:target.source,nextSource:next,display:view.base,nextDisplay:view.text});}catch{}
+                        if(prepared)details={kind:'independent',beforeDisplay:view.text,afterDisplay:view.text};
+                    }
+                }
+                if((translationChanged&&(!prepared||newSwipe&&typeof prepared.commitFork!=='function'))||
+                    (!translationChanged&&!forward&&!newSwipe&&changed&&view&&typeof bridge?.prepareIndependent==='function'&&!prepared))
+                    return notify(tr('Phrase Desk could not accept this correction. Refresh or update Phrase Desk and try again.','Phrase Desk에 번역문을 저장할 수 없습니다. 업데이트 또는 새로고침 후 다시 시도해 주세요.'),'warning');
+                if(popup!==el||!current(scope(),target)||generation())throw Error('Stale edit');
+                committing=true;delete el._ckSaveAbort;removePopup();
+                if(newSwipe){await saveFork(target,next,forward,prepared);return;}
+                await mutateSource(target,next,prepared);
+                if(prepared&&view?.patch){removeLegacyOverlay(target.msg,view.key);await host.saveChatConditional();}
+                history.push(historyRecord(target,next,details));
+                if(forward){
+                    requestRetranslation(target.msg,target.index);
                 }
                 notify(tr('Message saved.','메시지를 저장했습니다.'),'success');
             });
-        }catch{notify(errorText(),'error');}
-    }));el.append(actions);
+        }catch{
+            if(!controller?.signal.aborted)notify(reverse&&!committing?tr('Could not apply the translation to the original. No edit was saved.','번역문을 원문에 반영하지 못했습니다. 수정 사항을 저장하지 않았습니다.'):errorText(),'error');
+        }finally{
+            if(popup===el){
+                delete el._ckSaveAbort;save.disabled=false;ai.disabled=manual;orig.disabled=false;if(translated)translated.disabled=false;
+                syncOptions();
+            }
+        }
+    });
+    ai.disabled=manual;
+    actions.append(button(tr('Cancel','취소'),removePopup),ai,save);el.append(actions);
     if(draft)revealInstruction();
-    placeEditor(el);
+    syncOptions();placeEditor(el);
 }
 function placeEditor(el){
     const v=viewport();
@@ -1615,40 +1689,6 @@ function placeEditor(el){
     const r=el.getBoundingClientRect();
     place(el,v.left+(v.width-r.width)/2,v.top+(v.height-r.height)/2);
     if(el===popup)popupAnchor={center:true};
-}
-function openManualEditor(job){
-    if(!current(scope(),job.target))return;
-    getSelection()?.removeAllRanges();
-    const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
-    panelHeader(el,tr('Edit selected text','문장 수정'));
-    let translated=null;
-    if(job.displaySpan){
-        translated=node('textarea','ck-text');translated.value=job.displaySpan.text;translated.rows=5;
-        field(el,job.fullDisplay?tr('Full translation','번역문 전체'):tr('Translation','번역문'),translated);
-    }
-    const source=node('textarea','ck-text ck-original-full');source.value=job.target.source;source.rows=7;source.wrap='soft';
-    field(el,tr('Full original (no verified match)','원문 전체 (자동 대응 없음)'),source);
-    const fork=forkOption(el,job,null);
-    const actions=node('div','ck-actions');
-    actions.append(button(tr('Cancel','취소'),removePopup),button(tr('Save original','원문 저장'),async()=>{
-        if(!current(scope(),job.target)||blocked()){removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
-        const next=source.value;
-        if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
-        if(!compatibleMarkup(job.target.source,next))return notify(tr('Keep the existing formatting.','기존 서식을 유지해 주세요.'),'warning');
-        if(next===job.target.source){removePopup();return;}
-        if(fork?.checked){
-            if(!canSaveFork(job.target))return notify(tr('Enable swipes on the latest character message to save a new swipe.','ST에서 최신 AI 메시지의 스와이프가 활성화되어야 합니다.'),'warning');
-            removePopup();try{await withTarget(job.target,()=>saveFork(job.target,next,false));}catch{notify(errorText(),'error');}return;
-        }
-        removePopup();
-        try{await withTarget(job.target,async()=>{
-            await mutateSource(job.target,next);
-            history.push(historyRecord(job.target,next,{kind:'source'}));
-            notify(tr('Message saved.','메시지를 저장했습니다.'),'success');
-        });}catch{notify(errorText(),'error');}
-    }));
-    if(translated)actions.append(button(tr('Save translation','번역문 저장'),()=>saveDisplay(job,translated.value)));
-    el.append(actions);placeEditor(el);
 }
 function field(parent,label,input){const e=node('label','ck-label');e.append(node('span','ck-label-text',label),input);parent.append(e);return input;}
 function checkbox(parent,label,value,key){const e=node('label','ck-check'),input=node('input');input.type='checkbox';input.checked=!!value;input.dataset.ckSetting=key;e.append(input,node('span','',label));parent.append(e);return input;}

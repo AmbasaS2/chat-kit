@@ -1,3 +1,4 @@
+import {hashText as fixtureHash} from './scripts/extensions/third-party/chat-kit/core.js';
 export let name1='Alex';export let is_send_press=false;export let chat_metadata={};
 export let isChatLoading=false;
 window.fixtureInfoReads={profile:0,model:0,preset:0,historyTokens:0};
@@ -38,6 +39,20 @@ export async function deleteMessage(i){chat.splice(i,1);render();await es.emit('
 export async function deleteSwipe(i,n){const m=chat[n];m.swipes.splice(i,1);if(i<m.swipe_id)m.swipe_id--;await es.emit('MESSAGE_SWIPE_DELETED',{messageId:n,swipeId:i,newSwipeId:m.swipe_id});}
 // Fixture-owned native display persistence, mirroring the integration contract.
 globalThis[Symbol.for('phrase-desk.chat-kit.v1')]={
+ prepareIndependent({message,source,nextSource,display,nextDisplay}){
+    if(message.mes!==source||message.extra?.display_text!==display||!message.extra?.phraseDesk)return null;
+    const old=message.extra.phraseDesk;
+    const write=()=>{if(message.mes!==nextSource)throw Error('stale');message.extra.phraseDesk={correctedDisplay:nextDisplay};message.extra.display_text=nextDisplay;};
+    return {commit(){if(message.extra.phraseDesk!==old)throw Error('stale');write();},commitFork(id){if(message.swipe_id!==id)throw Error('stale');write();}};
+ },
+ prepare({message,source,nextSource,unitIndex,translation}){
+    const root=message.extra?.phraseDesk,state=root?.variants?.[root.activeKey],u=state?.canonical?.units?.[unitIndex];
+    if(message.mes!==source||!u||state.canonical.units.length!==1)return null;
+    const write=()=>{if(message.mes!==nextSource)throw Error('stale');const key=fixtureHash(nextSource);
+        message.extra.phraseDesk={activeKey:key,variants:{[key]:{original:nextSource,activeMode:'full',canonical:{source:nextSource,sourceHash:key,complete:true,units:[{start:0,end:nextSource.length,sourceText:nextSource,ko:translation}]}}}};
+        message.extra.display_text=translation;};
+    return {commit(){if(message.extra.phraseDesk!==root)throw Error('stale');write();},commitFork(id){if(message.swipe_id!==id)throw Error('stale');write();}};
+ },
  prepareDisplay({message,source,display,nextDisplay}){
     if(message.mes!==source||message.extra?.display_text!==display||!message.extra?.phraseDesk)return null;
     const swipe=message.swipe_id;
