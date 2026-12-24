@@ -25,8 +25,8 @@ try{
         const errors=[];p.on('pageerror',e=>errors.push(e.message));
         await p.goto('http://127.0.0.1:'+server.address().port+'/index.html');
         await p.locator('#ck-settings').waitFor();
-        assert.equal(await p.locator('#ck-settings input').count(),19);
-        assert.equal(await p.locator('#ck-settings input:checked').count(),14);
+        assert.equal(await p.locator('#ck-settings input').count(),20);
+        assert.equal(await p.locator('#ck-settings input:checked').count(),15);
         assert.deepEqual(await p.locator('.ck-settings-title').allTextContents(),['메뉴 열기','채팅 정보 표시','메뉴 항목 표시','문장 편집']);
         assert.equal(await p.locator('#ck-settings .ck-guide').count(),0);
         await p.locator('#ck-settings .inline-drawer-header').click();
@@ -184,7 +184,7 @@ try{
         await p.evaluate(()=>window.fixtureModel='provider/model-with-a-very-long-name-that-cannot-fit');
         if(width===360)await touchMenu('[mesid="1"] .timestamp');else await menu(1);
         assert.equal((await p.locator('.ck-menu').boundingBox()).width,baseMenu.width);await fit('.ck-menu');
-        assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','채팅 기록 토큰']);
+        assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','Chat History']);
         assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Profile A','provider/model-with-a-very-long-name-that-cannot-fit','Preset A','12,345t']);
         assert(await p.locator('.ck-chat-info-value').nth(1).evaluate(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOverflow==='ellipsis'));
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:1,model:2,preset:1,historyTokens:1});
@@ -205,11 +205,29 @@ try{
             reload:'ST 새로고침',hide:'이 메시지만 숨기기',rangeHide:'범위 숨기기 / 해제',
             remove:'이 메시지만 삭제',truncate:'최신까지 삭제',
         };
-        const menuKeys=['undo',...Object.keys(menuItems)];
+        const menuKeys=['undo','copyTranslation',...Object.keys(menuItems)];
         const menuLabels=()=>p.locator('.ck-menu-item .ck-menu-label').allTextContents();
         const closeSettings=async()=>{if(await p.locator('#ck-settings .inline-drawer-content').isVisible())await p.locator('#ck-settings .inline-drawer-header').click();};
         const delimiters=()=>p.locator('.ck-menu').evaluate(el=>[...el.children].map(child=>child.classList.contains('ck-line')));
         await p.keyboard.press('Escape');await menu(1);
+        // Independent copy options, with a synthetic target-only cache and a bilingual display.
+        await p.keyboard.press('Escape');
+        await p.evaluate(()=>{
+            const msg=fixtureChat[1],raw=msg.swipes[msg.swipe_id],translation='창문이 열려 있었다.';
+            window.fixtureOriginalExtra=msg.extra;
+            msg.extra={...(msg.extra||{}),phraseDesk:{original:raw,activeMode:'full:side_sentence:v8:lang:ko',translations:{'ko:lang:ko':translation}},display_text:raw+' ('+translation+')'};
+            window.fixtureClipboardDescriptor=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.fixtureCopied=text;}}});
+        });
+        await menu(1);assert((await menuLabels()).includes('번역문 복사'));
+        await p.getByRole('button',{name:'번역문 복사',exact:true}).click();assert.equal(await p.evaluate(()=>fixtureCopied),'창문이 열려 있었다.');
+        await menu(1);await p.getByRole('button',{name:'원문 복사',exact:true}).click();assert.equal(await p.evaluate(()=>fixtureCopied),'The window was open.');
+        await set('menu.copyTranslation',false);await closeSettings();await menu(1);assert(!(await menuLabels()).includes('번역문 복사'));assert((await menuLabels()).includes('원문 복사'));
+        await p.keyboard.press('Escape');await set('menu.copyTranslation',true);await set('menu.copy',false);await closeSettings();await menu(1);
+        assert((await menuLabels()).includes('번역문 복사'));assert(!(await menuLabels()).includes('원문 복사'));
+        await p.keyboard.press('Escape');await set('menu.copy',true);await closeSettings();
+        await p.evaluate(()=>{fixtureChat[1].extra=fixtureOriginalExtra;if(fixtureClipboardDescriptor)Object.defineProperty(navigator,'clipboard',fixtureClipboardDescriptor);else delete navigator.clipboard;});
+        await menu(1);
         const originalLabels=await menuLabels();
         for(const [key,label] of Object.entries(menuItems)){
             await p.keyboard.press('Escape');await set('menu.'+key,false);await closeSettings();await menu(1);
@@ -260,6 +278,21 @@ try{
         await menu(1);await p.getByRole('button',{name:'범위 숨기기 / 해제',exact:true}).click();
         await p.getByRole('button',{name:/처음부터 여기까지 숨김 해제/}).click();
         await p.waitForFunction(()=>fixtureChat.slice(0,2).every(m=>!m.is_system));
+        // Range actions still cover the last message when individual actions are disabled.
+        await p.keyboard.press('Escape');await set('menu.hide',false);await set('menu.remove',false);await closeSettings();
+        const lastIndex=await p.evaluate(()=>fixtureChat.length-1);
+        await menu(lastIndex);
+        assert((await menuLabels()).includes('최신까지 삭제'));
+        await p.getByRole('button',{name:'최신까지 삭제',exact:true}).click();
+        await p.getByText('메시지 1개를 삭제하시겠습니까? 되돌릴 수 없습니다.',{exact:true}).waitFor();
+        await p.getByRole('button',{name:'취소',exact:true}).click();
+        await menu(lastIndex);await p.getByRole('button',{name:'범위 숨기기 / 해제',exact:true}).click();
+        await p.getByRole('button',{name:/여기부터 최신까지 숨기기/}).click();
+        await p.waitForFunction(i=>fixtureChat[i].is_system===true,lastIndex);
+        await menu(lastIndex);await p.getByRole('button',{name:'범위 숨기기 / 해제',exact:true}).click();
+        await p.getByRole('button',{name:/여기부터 최신까지 숨김 해제/}).click();
+        await p.waitForFunction(i=>!fixtureChat[i].is_system,lastIndex);
+        await set('menu.hide',true);await set('menu.remove',true);await closeSettings();
         await menu(1);await p.getByRole('button',{name:'채팅 바로가기',exact:true}).click();await fit('.ck-menu');await p.getByRole('button',{name:'뒤로',exact:true}).click();
         await p.getByRole('button',{name:'이름 가리기',exact:true}).click();await fit('.ck-dialog');await p.getByRole('button',{name:'적용',exact:true}).click();
         assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'user');assert.equal(await p.evaluate(()=>fixtureChat[0].name),'Alex');

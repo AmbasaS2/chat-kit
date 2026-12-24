@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
+import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -211,6 +211,12 @@ const UI_COPY = Object.freeze({
     "Copiar original",
     "複製原文"
   ],
+  "Copy translation": [
+    "翻訳文をコピー",
+    "复制译文",
+    "Copiar traducción",
+    "複製譯文"
+  ],
   "On": [
     "使用中",
     "使用中",
@@ -288,6 +294,12 @@ const UI_COPY = Object.freeze({
     "已复制原文。",
     "Original copiado.",
     "已複製原文。"
+  ],
+  "Translation copied.": [
+    "翻訳文をコピーしました。",
+    "已复制译文。",
+    "Traducción copiada.",
+    "已複製譯文。"
   ],
   "The translation changed.": [
     "翻訳が変更されました。",
@@ -922,9 +934,12 @@ function visibilityMenu(target,x,y){
         [0,target.index,tr('First through here','처음부터 여기까지')],
         [target.index,target.length-1,tr('Here through latest','여기부터 최신까지')],
     ];
+    // Both endpoints are inclusive, including a one-message range. Avoid
+    // duplicate choices when there is only one message in the chat.
+    if(target.length===1)ranges.shift();
     let added=0;
     for(const [start,end,label] of ranges){
-        if(end<=start)continue;
+        if(end<start)continue;
         const refs=target.chat.slice(start,end+1);
         if(added)el.append(separator());
         for(const unhide of [false,true]){
@@ -994,6 +1009,7 @@ function openMenu(target,x,y){
     const separate=()=>{if(el.childElementCount&&!el.lastElementChild.classList.contains('ck-line'))el.append(separator());};
     if(settings.menu.undo&&undoRecord(target))el.append(menuItem(tr('Undo edit','문장 수정 되돌리기'),'rotate-left',dismiss(()=>undoEdit(target)),{disabled:mutationDisabled}));
     if(actions.includes('copy'))el.append(menuItem(tr('Copy original','원문 복사'),'copy',dismiss(()=>copyOriginal(target))));
+    if(actions.includes('copyTranslation'))el.append(menuItem(tr('Copy translation','번역문 복사'),'copy',dismiss(()=>copyTranslation(target))));
     if(actions.includes('swipes'))el.append(menuItem(tr('Clean swipes','스와이프 청소'),'eraser',dismiss(()=>askSwipes(target)),{disabled:mutationDisabled}));
     if(actions.includes('jump'))el.append(menuItem(tr('Jump to chat position','채팅 바로가기'),'arrows-up-down',()=>jumpMenu(target,x,y),{submenu:true}));
     if(actions.includes('alias'))el.append(menuItem(tr('Capture alias','이름 가리기'),'eye-slash',()=>aliasMenu(target,x,y),{tail:aliasOn?tr('On','사용 중'):'',submenu:true}));
@@ -1374,17 +1390,27 @@ async function undoEdit(target){
         notify(tr('Edit undone.','수정을 되돌렸습니다.'),'success');
     });
 }
-async function copyOriginal(target){
-    if(!current(scope(),target))return;
-    try{await navigator.clipboard.writeText(target.source);}
+async function copyText(text){
+    try{await navigator.clipboard.writeText(text);}
     catch{
-        const active=document.activeElement,el=node('textarea');el.value=target.source;
+        const active=document.activeElement,el=node('textarea');el.value=text;
         el.style.cssText='position:fixed;left:0;top:0;opacity:0;pointer-events:none';
         document.body.append(el);el.focus({preventScroll:true});el.select();
         try{if(!document.execCommand('copy'))throw Error('Copy failed');}
         finally{el.remove();active?.focus?.({preventScroll:true});}
     }
+}
+async function copyOriginal(target){
+    if(!current(scope(),target))return;
+    await copyText(target.source);
     notify(tr('Original copied.','원문을 복사했습니다.'),'success');
+}
+async function copyTranslation(target){
+    if(!current(scope(),target))return;
+    const text=cachedTranslation(target.msg);
+    if(text===null)return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
+    await copyText(text);
+    notify(tr('Translation copied.','번역문을 복사했습니다.'),'success');
 }
 async function saveDisplay(job,value){
     const {target,displaySpan}=job,view=translationView(target.msg);
@@ -1733,6 +1759,7 @@ function mountSettings(){
     const menuFields=[
         ['undo',tr('Undo edit','문장 수정 되돌리기')],
         ['copy',tr('Copy original','원문 복사')],
+        ['copyTranslation',tr('Copy translation','번역문 복사')],
         ['swipes',tr('Clean swipes','스와이프 청소')],
         ['jump',tr('Jump to chat position','채팅 바로가기')],
         ['alias',tr('Capture alias','이름 가리기')],

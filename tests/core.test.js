@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,recentHistoryTokens,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
+import {hashText,sourceOf,cachedTranslation,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,recentHistoryTokens,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -49,7 +49,7 @@ test('menu preferences persist, missing items default to visible, and obsolete k
     assert.equal(s.selectionEdit,false);
     assert(!Object.hasOwn(s,'profileVariable'));
     assert(menuActions(s,{swipes:['a','b']},2,0).includes('swipes'));
-    assert(!menuActions(s,{swipes:['a']},1,0).includes('truncate'));
+    assert(menuActions(s,{swipes:['a']},1,0).includes('truncate'));
     assert.equal(maskText('ALEX Alex Alex','Alex','user'),'ALEX user user');
 });
 test('chat information settings are opt-in and preserve existing controls',()=>{
@@ -73,7 +73,7 @@ test('mobile gesture preference migrates once and remains independent of desktop
 test('each menu item can be hidden independently without losing context-specific guards',()=>{
     const msg={swipes:['a','b']};
     const defaults=settingsWithDefaults();
-    assert.equal(Object.keys(defaults.menu).length,11);
+    assert.equal(Object.keys(defaults.menu).length,12);
     assert(Object.values(defaults.menu).every(Boolean));
     const available=menuActions(defaults,msg,2,0);
     assert.equal(available.length,10); // undo is checked separately against actual editing history
@@ -82,8 +82,10 @@ test('each menu item can be hidden independently without losing context-specific
         assert.deepEqual(menuActions(settings,msg,2,0),available.filter(action=>action!==key));
     }
     assert(!menuActions(defaults,{swipes:['a']},1,0).includes('swipes'));
-    assert(!menuActions(defaults,msg,1,0).includes('rangeHide'));
-    assert(!menuActions(defaults,msg,2,1).includes('truncate'));
+    assert(menuActions(defaults,msg,1,0).includes('rangeHide'));
+    assert(menuActions(settingsWithDefaults({menu:{hide:false}}),msg,1,0).includes('rangeHide'));
+    assert(menuActions(defaults,msg,2,1).includes('truncate'));
+    assert(menuActions(settingsWithDefaults({menu:{remove:false}}),msg,2,1).includes('truncate'));
     assert(!menuActions(defaults,{is_system:true,extra:{type:'system'}},2,0).includes('hide'));
     assert(!menuActions(defaults,{is_system:true,extra:{type:'system'}},2,0).includes('rangeHide'));
     const allOff=settingsWithDefaults({menu:Object.fromEntries(Object.keys(defaults.menu).map(key=>[key,false]))});
@@ -236,4 +238,29 @@ test('a verified display correction maps back to its exact original range',()=>{
     const t=shown.indexOf('still');
     assert.equal(mapCorrectedSelection(base,shown,patch,{start:t,end:t+5,text:'still'}).text,'still');
     assert.equal(mapCorrectedSelection(base,shown,patch,{start:at+1,end:at+2,text:'i'}),null);
+});
+
+test('copy translation is independent, uses verified cached target-only text and never uses bilingual display',()=>{
+    const raw='A fictional scene.',translated='가상의 장면.';
+    const canonical={source:raw,sourceHash:hashText(raw),complete:true,plainKorean:translated,targetLanguage:'ko'};
+    const state={original:raw,originalHash:hashText(raw),activeMode:'full:side_sentence:v8:lang:ko',canonical};
+    const msg={mes:raw,extra:{phase:'test',phraseDesk:{activeKey:hashText(raw),variants:{[hashText(raw)]:state}},display_text:raw+' ('+translated+')'}};
+    assert.equal(cachedTranslation(msg),translated);
+    let actions=menuActions(settingsWithDefaults({menu:{copy:false}}),msg,1,0);
+    assert(actions.includes('copyTranslation'));assert(!actions.includes('copy'));
+    actions=menuActions(settingsWithDefaults({menu:{copyTranslation:false}}),msg,1,0);
+    assert(actions.includes('copy'));assert(!actions.includes('copyTranslation'));
+    assert.equal(cachedTranslation({mes:raw,extra:{display_text:translated}}),null);
+    assert.equal(cachedTranslation({...msg,mes:'A different scene.'}),null);
+    assert.equal(cachedTranslation({...msg,swipe_id:1,swipes:[raw,'Other swipe.']}),null);
+    state.canonical={...canonical,sourceHash:'stale'};assert.equal(cachedTranslation(msg),null);
+    state.canonical={...canonical,source:undefined,pdSharedSource:true,partial:true,complete:false,fallbackKorean:translated};assert.equal(cachedTranslation(msg),translated);
+    state.canonical=null;state.translations={'full:side_sentence:v8:lang:ko':raw+' ('+translated+')'};assert.equal(cachedTranslation(msg),null);
+    state.translations['ko:lang:ko']=translated;assert.equal(cachedTranslation(msg),translated);
+    state.manualDisplayEdits={'ko:lang:ko':{baseHash:hashText(translated),baseLength:translated.length,start:0,end:3,replacement:'새로운'}};
+    assert.equal(cachedTranslation(msg),'새로운 장면.');
+    state.activeMode='ko:lang:ko';state.showing=true;
+    msg.extra.display_text='수정한 번역문.';msg.extra.phraseDeskDisplayHash=hashText(msg.extra.display_text)+':'+msg.extra.display_text.length;
+    assert.equal(cachedTranslation(msg),'수정한 번역문.');
+    msg.extra.display_text='다른 확장의 표시';assert.equal(cachedTranslation(msg),'새로운 장면.');
 });

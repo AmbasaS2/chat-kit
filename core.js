@@ -2,7 +2,7 @@
 export const DEFAULTS = Object.freeze({
     contextMenu: true, mobileDoubleTap: true, selectionEdit: true,
     chatInfo: Object.freeze({profile:false,model:false,preset:false,historyTokens:false,labels:false}),
-    menu: Object.freeze({undo:true, copy:true, swipes:true, jump:true, alias:true, connection:true, reload:true, hide:true, rangeHide:true, remove:true, truncate:true}),
+    menu: Object.freeze({undo:true, copy:true, copyTranslation:true, swipes:true, jump:true, alias:true, connection:true, reload:true, hide:true, rangeHide:true, remove:true, truncate:true}),
     aliasSource: '', aliasReplacement: 'user', aliasAuto: true,
     sampling: [],
 });
@@ -327,16 +327,65 @@ export function visibilityRuns(chat,start,end,unhide){
     }
     return {runs,count};
 }
+// Read the saved target-language text for the current source only. Never copy
+// a bilingual projection, another swipe, or a display owned by another extension.
+export function cachedTranslation(msg) {
+    const raw=sourceOf(msg),extra=msg?.extra,root=extra?.phraseDesk;
+    if(raw===null||!root)return null;
+    const normalized=raw.replace(/\r\n/g,'\n');
+    const state=root.variants?.[hashText(normalized)]||root.variants?.[root.activeKey]||root;
+    const original=state.original??(state===root?root.variants?.[root.pdOriginalVariant]?.original:null);
+    if(typeof original!=='string'||!original||
+        (normalized!==original&&normalized.trim()!==original.trim()&&readable(normalized)!==readable(original)))return null;
+    if(state.originalHash&&state.originalHash!==hashText(original))return null;
+    const mode=String(state.activeMode||root.activeMode||'');
+    let language='ko';
+    try{if(/:lang:[^:]+$/.test(mode))language=decodeURIComponent(mode.split(':lang:').at(-1));else if(!mode)language=String(state.canonical?.targetLanguage||'ko');}
+    catch{return null;}
+    const targetMode=(mode.startsWith('google:')?'google:ko:v1':'ko')+':lang:'+encodeURIComponent(language);
+    const legacyMode=mode.startsWith('google:')?'google:ko:v1':'ko';
+    const targetOnly=/^(?:google:)?ko(?::v1)?(?::lang:[^:]+)?$/.test(mode);
+    const active=state===(root.variants?.[root.activeKey]||root);
+    const display=extra.display_text;
+    // A stamped, current target-only view includes manual display corrections.
+    if(active&&state.showing&&targetOnly&&typeof display==='string'&&display.trim()&&
+        extra.phraseDeskDisplayHash===hashText(display)+':'+display.length){
+        const key=displayKey(raw,display);
+        return applyDisplayPatch(display,extra.chatKitTranslationEdits?.[key]);
+    }
+    const record=String(state.canonical?.targetLanguage||'ko')===language&&state.canonical
+        ?state.canonical:state.canonicals?.[language];
+    let text;
+    if(record){
+        const source=record.source??(record.pdSharedSource===true?original:null);
+        if(source!==original||record.sourceHash!==hashText(source)||(!record.complete&&!record.partial)||
+            String(record.targetLanguage||'ko')!==language)return null;
+        text=record.partial?(record.fallbackKorean||record.plainKorean):record.plainKorean;
+    }else{
+        const translations=state.translations||{};
+        text=translations[targetMode]||(language==='ko'?translations[legacyMode]:null);
+        if(typeof text!=='string'&&targetOnly)text=translations[mode];
+    }
+    if(typeof text!=='string'||!text.trim())return null;
+    const patch=state.manualDisplayEdits?.[targetMode]||(language==='ko'?state.manualDisplayEdits?.[legacyMode]:null);
+    if(patch?.baseHash===hashText(text)&&patch.baseLength===text.length&&
+        Number.isSafeInteger(patch.start)&&Number.isSafeInteger(patch.end)&&
+        patch.start>=0&&patch.end>=patch.start&&patch.end<=text.length&&typeof patch.replacement==='string'){
+        text=text.slice(0,patch.start)+patch.replacement+text.slice(patch.end);
+    }
+    return text.trim()?text:null;
+}
 export function menuActions(settings, msg, count, index) {
     const result=[];
     if(settings.menu.copy)result.push('copy');
+    if(settings.menu.copyTranslation&&cachedTranslation(msg)!==null)result.push('copyTranslation');
     if(settings.menu.swipes && Array.isArray(msg?.swipes) && msg.swipes.length>1) result.push('swipes');
     if(canChangeVisibility(msg)){
         if(settings.menu.hide)result.push('hide');
-        if(settings.menu.rangeHide && count>1)result.push('rangeHide');
+        if(settings.menu.rangeHide && count>0)result.push('rangeHide');
     }
     for(const key of ['jump','alias','connection','reload','remove']) if(settings.menu[key]) result.push(key);
-    if(settings.menu.truncate && count>index+1) result.push('truncate');
+    if(settings.menu.truncate && count>index) result.push('truncate');
     return result;
 }
 export function maskText(text, from, to) {
