@@ -1,6 +1,16 @@
+diff --git a/source/build.mjs b/source/build.mjs
+index be91ed0..c4564b9 100644
 --- a/source/build.mjs
 +++ b/source/build.mjs
-@@ -32,6 +32,7 @@
+@@ -16,6 +16,7 @@ import {folioGuide} from './folio-guide.mjs';
+ import {guideTabs,guideUpdates,hasGuideUpdates} from './guide-updates.mjs';
+ import {memoryGuide} from './memory-guide.mjs';
+ import {phraseGuide} from './phrase-guide.mjs';
++import {chatKitGuide} from './chat-kit-guide.mjs';
+ import {stloGuide} from './stlo-guide.mjs';
+ import {worldinfoGuide} from './worldinfo-guide.mjs';
+ import {slothGuide} from './sloth-guide.mjs';
+@@ -32,6 +33,7 @@ const docs=[
  ['map','🗺️','Map','지도','마법 지도, 위치 추적, 이벤트와 퀘스트.','Explore locations, people, events and quests.','original'],
  ['phrase-desk','🔤','Phrase Desk','프레이즈 데스크','채팅 번역, 표현 노트 및 언어 학습','Translate, collect phrases and practice languages.','original'],
  ['folio','🗂️','Folio','폴리오','캐릭터 초상화 중심의 시작 화면과 채팅 관리.','A character-first home screen and chat library.','original'],
@@ -8,18 +18,15 @@
  ['sloth-guide','🦥','Four Sloth extensions','기억 4종 연동 가이드','기억 수집부터 실제 주입 확인과 열람까지.','Collect, select, verify and read memories.','guide'],
  ['memory-books','📕','Memory Books (Sloth)','게으름뱅이 메모리북','Nexus와 Memory 기반 기억 수집 및 관리','Collect and manage memories in Nexus and Memory.','memory'],
  ['lorebook-ordering','⚖️','Lorebook Ordering (Sloth)','게으름뱅이 로어북 예산 관리기','로어북별 예산과 Jev의 AI 로어 선별.','Per-book token budgets and optional AI selection.','memory'],
-@@ -159,6 +160,10 @@
+@@ -159,6 +161,7 @@ function render(d,l){
   if(d.slug==='iriver-theme')compactIriverGuide($,d,l);
   suiteReading($,d.slug,l);
   originalReading($,d.slug,l);
-+ if(d.slug==='chat-kit'){
-+  const panel='<section class="chat-kit-web-panel" data-ck-guide><h2>'+T(l,'인터랙티브 사용 안내','Interactive guide')+'</h2><div id="ck-web-guide"></div></section>';
-+  const first=$('h2').first();if(first.length)first.before(panel);else $.root().append(panel);
-+ }
++ if(d.slug==='chat-kit')chatKitGuide($,l);
   const toc=[],seen=new Map();
   $('h1,h2,h3,h4').each((_,el)=>{let h=$(el),name=h.text().trim();if(!name)return;let k=slugify(name),n=seen.get(k)||0;seen.set(k,n+1);let id=n?k+'-'+(n+1):k;h.attr('id',id);if(!h.parents('details').length&&el.tagName!=='h4')toc.push({id,name,level:el.tagName});});
   displayGuideDelimiters($);
-@@ -169,7 +174,7 @@
+@@ -169,7 +172,7 @@ function shell({l,d,main,toc=[],home=false,wide=false,updates=false}){
   const other=l==='ko'?'en':'ko',slug=d?.slug||'home',pageSlug=updates?slug+'-updates':slug,name=d?title(d,l)+(updates?' '+T(l,'업데이트','Updates'):''):'Anon’s Share Channel';
   const fontControl='<div class="guide-font-control" id="guide-font-control"><button type="button" class="soft-key guide-font-key" id="guide-font-toggle" aria-controls="guide-font-panel" aria-expanded="false" aria-label="'+T(l,'사이트 글씨 크기','Site text size')+'" title="'+T(l,'글씨 크기 조절','Adjust text size')+'">Aa</button><div class="guide-font-panel" id="guide-font-panel" hidden><div class="guide-font-heading"><label for="guide-font-range">'+T(l,'글씨 크기','Text size')+'</label><output id="guide-font-value" for="guide-font-range" aria-live="polite">100%</output></div><div class="guide-font-slider"><button type="button" class="soft-key" id="guide-font-minus" aria-label="'+T(l,'글씨 작게','Decrease text size')+'">A−</button><input type="range" id="guide-font-range" min="80" max="150" step="10" value="100" aria-label="'+T(l,'사이트 글씨 크기','Site text size')+'" aria-valuetext="100%"><button type="button" class="soft-key" id="guide-font-plus" aria-label="'+T(l,'글씨 크게','Increase text size')+'">A+</button></div><div class="guide-font-bottom"><span>80–150%</span><button type="button" id="guide-font-reset" class="soft-key">'+T(l,'기본 크기','Reset size')+'</button></div></div></div>';
   const nav=(group,label)=>'<div class="nav-group"><div class="nav-label">'+label+'</div>'+docs.filter(x=>group.includes(x.group)).map(x=>'<a class="nav-link '+(d?.slug===x.slug?'active':'')+'" href="'+url(x.slug,l)+'" '+(d?.slug===x.slug?'aria-current="page"':'')+'><span class="nav-icon">'+studioIcon(x.slug,x.icon)+'</span><span>'+textEsc(title(x,l))+'</span></a>').join('')+'</div>';
@@ -28,7 +35,7 @@
  }
  function cards(l,group){return docs.filter(d=>d.group===group).map(d=>'<a class="project-card" href="'+url(d.slug,l)+'"><span class="project-icon">'+studioIcon(d.slug,d.icon)+'</span><div><h3>'+textEsc(title(d,l))+'</h3><p>'+textEsc(desc(d,l))+'</p></div><span class="chevron">›</span></a>').join('')}
  function home(l){
-@@ -183,7 +188,8 @@
+@@ -183,7 +186,8 @@ function themeGallery(l){
  }
  function article(d,l,r,updates=false){
   let repo='https://github.com/AmbasaS2/'+d.repo;
@@ -38,9 +45,11 @@
   return head+guideTabs(d.slug,l,updates)+(d.decorative?decorativeGallery(d,l):d.group==='theme'?themeGallery(l):'')+'<article class="doc'+(!updates&&(suiteSlugs.has(d.slug)||originalSlugs.includes(d.slug))?' suite-reading':updates?' guide-updates-doc':'')+'">'+r.body+'</article><div class="doc-end"><a href="index.html">'+studioActionIcon('back')+' '+T(l,'전체 목록','All guides')+'</a><a href="#main">'+studioActionIcon('up')+' '+T(l,'맨 위로','Back to top')+'</a></div>';
  }
  fs.mkdirSync(path.join(site,'assets'),{recursive:true});
+diff --git a/source/studio-icons.mjs b/source/studio-icons.mjs
+index 8c0e2b4..4207f0d 100644
 --- a/source/studio-icons.mjs
 +++ b/source/studio-icons.mjs
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,7 @@ const glyphs={
   map:['f279','map'],
   'phrase-desk':['f1ab','language'],
   folio:['f07c','folder-open'],
@@ -48,7 +57,7 @@
   'sloth-guide':['f542','diagram-project'],
   'memory-books':['f02d','book'],
   'lorebook-ordering':['f24e','scale-balanced'],
-@@ -17,7 +18,7 @@
+@@ -17,7 +18,7 @@ const glyphs={
   'vitrail-theme':['f4d8','seedling']
  };
  const tones={

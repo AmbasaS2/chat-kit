@@ -1,18 +1,15 @@
-.chat-kit-web-panel{max-width:880px;margin:0 auto 24px;--ck-border:var(--line,#b3a48d);--ck-ink:var(--text,#302a33);--ck-surface:var(--paper,#fffaf4);--ck-soft:var(--soft,#eee8f0);--ck-muted:var(--muted,#706577);--ck-accent:var(--accent-strong,#66577a);color:var(--ck-ink)}
+.chat-kit-web-panel{max-width:680px;margin:0 auto;--ck-border:var(--line,#b3a48d);--ck-ink:var(--text,#302a33);--ck-surface:var(--paper,#fffaf4);--ck-soft:var(--soft,#eee8f0);--ck-muted:var(--muted,#706577);--ck-accent:var(--accent-strong,#66577a);color:var(--ck-ink)}
 .ck-guide{display:grid;gap:15px;min-width:0}
 .ck-guide *{box-sizing:border-box}
 .ck-guide button,.ck-guide input,.ck-guide select,.ck-guide textarea{font:inherit;color:inherit}
 .ck-guide button{cursor:pointer}
 .ck-guide button:focus-visible,.ck-guide input:focus-visible,.ck-guide select:focus-visible,.ck-guide textarea:focus-visible{outline:2px solid var(--ck-accent);outline-offset:2px}
-.ck-guide-nav{display:flex;gap:4px;flex-wrap:wrap;padding:3px;border:1px solid var(--ck-border);border-radius:10px;background:var(--ck-surface)}
-.ck-guide-nav button{flex:1;white-space:nowrap;border:0;padding:9px 12px;border-radius:7px;background:transparent;font-weight:600}
-.ck-guide-nav button[aria-selected=true]{background:var(--ck-soft);color:var(--ck-accent)}
 .ck-guide-body{display:grid;gap:12px;min-width:0}
 .ck-guide-top,.ck-guide-actions,.ck-guide-inline,.ck-guide-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .ck-guide-top{justify-content:space-between}
 .ck-guide-title{margin:0;font-size:1.08em;line-height:1.45}
 .ck-guide-note,.ck-guide-status,.ck-guide-meta{font-size:.85em;color:var(--ck-muted);margin:0}
-.ck-guide-status{min-height:1.5em;overflow-wrap:anywhere}
+.ck-guide-status{overflow-wrap:anywhere}
 .ck-guide-button{border:1px solid var(--ck-border);border-radius:7px;padding:7px 10px;background:var(--ck-surface);white-space:normal;text-align:left;line-height:1.4}
 .ck-guide-button:hover:not(:disabled),.ck-guide-button[aria-pressed=true],.ck-guide-selected{background:var(--ck-soft)}
 .ck-guide-button:disabled{opacity:.4;cursor:not-allowed}
@@ -68,3 +65,16 @@
 .ck-guide [hidden]{display:none!important}
 .ck-guide-popup div.ck-guide-menu-item{cursor:default}
 .ck-guide-popup div.ck-guide-menu-item:hover{background:transparent}
+
+.ck-guide-status:empty{display:none}
+.ck-guide-example{margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface,var(--paper));}
+.ck-guide-example h4{margin:0 0 6px;font-size:1em;}
+.ck-guide-hint{margin:0 0 10px;color:var(--muted);font-size:.92em;}
+.ck-guide-section{margin:24px 0;}
+.ck-guide-section h3{margin:0 0 10px;}
+.ck-guide-notes{display:grid;gap:10px;margin:12px 0;padding:12px 15px;border-left:3px solid var(--accent);background:var(--soft);border-radius:8px;font-size:.91em;}
+.ck-guide-notes p{margin:3px 0 0;line-height:1.6;}
+.ck-guide-notes strong{display:block;}
+.ck-guide-aa-menu{flex-wrap:wrap;justify-content:flex-end;}
+.ck-guide-select-actions{flex-wrap:wrap;}
+@media(max-width:620px){.ck-guide-example{padding:9px;}.ck-guide-section{margin:20px 0;}}

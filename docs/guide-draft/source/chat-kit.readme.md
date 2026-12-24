@@ -1,47 +1,31 @@
 # Chat Kit
 
-Contextual message tools for SillyTavern. No permanent composer buttons.
+Contextual message management and passage editing for SillyTavern.
 
-## Phrase Desk compatibility
+## ⚡ Quick start
 
-| Feature | Behaviour |
-| --- | --- |
-| Selection controls | With Phrase Desk 1.6.68 or later, Aa and the pencil appear and dismiss together. Chat Kit also works independently. |
-| Copy | Original and translated text are separate actions. Translation copy uses the verified target-language cache for the current swipe rather than a bilingual projection. |
-| Passage editing | Verified single translation units allow paired editing. Ambiguous or multiple units show a reference instead of guessing alignment. |
-| Retranslation | Only an explicit retranslation or AI edit request makes an API request. |
+- Desktop: right-click a message.
+- Mobile: double-tap the message header or blank space.
+- Passage editing: select text, then choose the pencil.
 
-Mode-specific display-only corrections may not map exactly to the target-only translation cache. The tool never copies a mixed original/translation display as the target-only text.
+## 📖 User guide
 
-## Message menu
+### Message menu
 
-Right-click a message on desktop. On mobile, double-tap its header or blank message space without blocking native text selection.
+Copy original or verified translated text, clean swipes, jump to a message, mask names, change connection settings, refresh ST, hide or delete messages. Inclusive ranges also work on the last message.
 
-| Action | Behaviour |
-| --- | --- |
-| Chat History | Last recorded conversation tokens included in a Chat Completion prompt, not a live total. |
-| Clean swipes | Keep only the current swipe, after confirmation. |
-| Jump to chat position | First, middle, latest or message number. |
-| Capture alias | Enter multiple names separated by commas (e.g. Mina, Mina Vale); longer matches take priority. The replacement is retained. Saved messages and prompts stay unchanged, and active masking resets on chat change or reload. |
-| Connection settings | Model, preset, connection profile and sampling settings. |
-| Hide / unhide range | Inclusive first-through-here and here-through-latest ranges, even if only one message is included. |
-| Delete through latest | Selected message through the latest, including a one-message range at the end. |
+### Name masking
 
-Hiding excludes messages from the prompt; deleting permanently removes chat messages. Separate lorebooks and memory records are not deleted automatically.
+Separate names with commas; longest matches take priority. Saved chats and prompts remain unchanged. The replacement is retained and active masking resets on chat change or refresh.
 
-## Edit passage
+### Passage editing
 
-Select text → pencil → edit original or verified translation → save.
+Edit the selected original or a verified translation. Save as a new swipe is available on a swipeable latest AI message. AI editing requires Chat Completion.
 
-- Clear the original field to delete only that passage.
-- Use the message menu for whole-message deletion.
-- Saving as a new swipe is available for the latest swipeable character message.
-- AI editing requires an active Chat Completion connection.
+### Phrase Desk compatibility
 
-## Extension settings
+With Phrase Desk 1.6.68 or later, Aa and the pencil share the same selection lifecycle. No additional integration switch is needed. Chat Kit also works independently. Copying and manual editing do not call models.
 
-Explore the four annotated groups in the interactive settings tab. Choose menu triggers, chat information, individual menu items and the selection pencil independently.
+### Extension settings
 
-# 한국어
-
-한국어 사용설명서는 별도 페이지 원본을 사용합니다.
+Choose menu triggers, chat information, individual menu items and the selection edit button. Chat History is the last recorded number of chat-history tokens in a Chat Completion prompt.
