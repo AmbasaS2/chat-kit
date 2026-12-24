@@ -5,6 +5,7 @@ export function chatKitGuideMarkup(language){
  const sides=(alone,phrase)=>'<span data-ck-alone>'+e(alone)+'</span><span data-ck-phrase hidden>'+e(phrase)+'</span>';
  const ex=(id,title,hint,phraseHint)=>'<section class="ck-guide-example" id="chat-kit-'+id+'">'+(title?'<h4>'+e(title)+'</h4>':'')+'<p class="ck-guide-hint">'+(phraseHint?sides(hint,phraseHint):e(hint))+'</p><div class="chat-kit-web-panel" data-ck-preview="'+id+'"></div></section>';
  const notes=(...items)=>'<aside class="callout blue_bg ck-guide-notes">'+items.map(([a,b,mode])=>'<div'+(mode==='phrase'?' data-ck-phrase hidden':mode==='alone'?' data-ck-alone':'')+'><strong>'+e(a)+'</strong><p>'+e(b)+'</p></div>').join('')+'</aside>';
+ const settingNotes=(...items)=>'<div class="ck-guide-settings-notes">'+items.map(([title,body,phrase])=>'<aside class="callout blue_bg ck-guide-notes"><div><strong>'+e(title)+'</strong><p>'+e(body)+'</p>'+(phrase?'<p data-ck-phrase hidden>'+e(phrase)+'</p>':'')+'</div></aside>').join('')+'</div>';
  const sec=(title,body)=>'<section class="guide-section ck-guide-section"><h3>'+e(title)+'</h3>'+body+'</section>';
  return '<div class="ck-guide-mode"><label><input type="checkbox" data-ck-mode /> '+e(t('Phrase Desk 사용 중','I use Phrase Desk'))+'</label><p>'+e(t('사용 환경에 맞게 설명서만 변경합니다. 실제 확장 설정에는 영향을 주지 않습니다.','Changes this guide only, not your extension settings.'))+'</p></div>'+
  '<h2>'+t('⚡ 간단 사용 설명','⚡ Quick start')+'</h2>'+
@@ -27,13 +28,12 @@ export function chatKitGuideMarkup(language){
         [t('Aa와 연필','Aa and the pencil'),t('Phrase Desk 1.6.68 이상과 함께 사용하면 표현 기능(Aa)과 문장 수정(연필) 버튼이 동일한 선택 상태에서 함께 나타나고 사라집니다. 별도의 연동 설정은 필요하지 않습니다.','With Phrase Desk 1.6.68 or later, Aa (expressions) and the pencil (passage editing) share the same selection lifecycle. No additional integration setting is required.'),'phrase'],
         [t('번역문 편집 / 재번역','Translation editing / retranslation'),t('대응이 확인된 단일 번역 단위만 원문과 번역문을 함께 편집할 수 있습니다. 불확실하거나 여러 단위에 걸친 번역은 참고용으로 표시합니다. 저장 후 재번역을 선택한 경우에만 재번역을 요청합니다.','Only a verified single unit can be edited as a pair. Ambiguous or multi-unit translations are reference-only. Retranslation is requested only if explicitly selected after saving.'),'phrase']))+
  sec(t('4. 확장 설정','4. Extension settings'),
-  ex('settings','',t('체크박스를 바꿔 메시지 메뉴의 표시 항목을 확인해 보세요.','Toggle the checkboxes to preview the visible message menu items.'))+
-  notes([t('메뉴 열기','Open menu'),t('PC 우클릭과 모바일 더블탭을 각각 켜거나 끌 수 있습니다. 모바일에서는 본문 텍스트 선택이 유지됩니다.','Toggle the desktop right-click and mobile double-tap triggers independently. Mobile text selection remains available.')],
+  ex('settings','',t('네 영역의 체크박스를 바꿔 메시지 메뉴의 표시 항목을 확인해 보세요. 메뉴와 글꼴 크기는 실리태번 테마에 맞춰 조정됩니다.','Toggle the four groups of checkboxes to preview the visible menu items. Menu and type sizes follow the SillyTavern theme font scale.'))+
+  settingNotes([t('메뉴 열기','Open menu'),t('PC 우클릭과 모바일 더블탭을 각각 켜거나 끌 수 있습니다. 모바일에서는 본문 텍스트 선택이 유지됩니다.','Toggle the desktop right-click and mobile double-tap triggers independently. Mobile text selection remains available.')],
         [t('채팅 정보 표시','Chat information'),t('연결 프로필, 모델, 프리셋, Chat History 및 정보 제목을 선택합니다. Chat History는 마지막으로 기록된 Chat Completion 프롬프트의 채팅 기록 토큰 수이며 전체 채팅의 실시간 합계가 아닙니다.','Choose connection profile, model, preset, Chat History and labels. Chat History is the last recorded number of chat-history tokens in a Chat Completion prompt, not a live total.')],
-        [t('메뉴 항목 표시','Menu items'),t('각 메뉴를 독립적으로 켜거나 끌 수 있습니다. 스와이프 청소와 수정 되돌리기는 실행 가능한 메시지에서만 나타납니다.','Toggle each menu action independently. Swipe cleanup and undo appear only for eligible messages.')],
-        [t('번역문 복사','Translation copy'),t('실제 확장 설정에는 번역문 복사 체크박스가 항상 표시됩니다. 켜 두어도 유효한 번역 데이터가 있는 메시지에서만 복사 메뉴가 나타납니다.','The translation-copy checkbox is always present in the actual extension settings. When enabled, the action appears only for messages with valid translation data.'),'phrase'],
-        [t('문장 편집','Passage editing'),t('드래그 수정 버튼을 끄면 연필 버튼이 나타나지 않습니다.','Disabling the selection edit button hides the pencil.')],
-        [t('표현 기능','Expression controls'),t('Aa 버튼의 사용 여부는 Phrase Desk에서 관리합니다.','Manage the Aa button in Phrase Desk.'),'phrase']));
+        [t('메뉴 항목 표시','Menu items'),t('각 메뉴를 독립적으로 켜거나 끌 수 있습니다. 스와이프 청소와 수정 되돌리기는 실행 가능한 메시지에서만 나타납니다.','Toggle each menu action independently. Swipe cleanup and undo appear only for eligible messages.'),t('실제 확장 설정에는 번역문 복사 체크박스가 항상 표시됩니다. 켜 두어도 유효한 번역 데이터가 있는 메시지에서만 복사 메뉴가 나타납니다.','The translation-copy checkbox is always present in the actual extension settings. When enabled, the action appears only for messages with valid translation data.')],
+        [t('문장 편집','Passage editing'),t('드래그 수정 버튼을 끄면 연필 버튼이 나타나지 않습니다.','Disabling the selection edit button hides the pencil.'),t('Aa 버튼의 사용 여부는 Phrase Desk에서 관리합니다.','Manage the Aa button in Phrase Desk.')]));
+
 }
 export function chatKitGuide($,l){
  const quick=$('h2,h3').filter((_,n)=>/간단 사용 설명|Quick start/i.test($(n).text().trim())).first();
