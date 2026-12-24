@@ -7,11 +7,10 @@ export function chatKitGuideMarkup(language){
  const notes=(...items)=>'<aside class="callout blue_bg ck-guide-notes">'+items.map(([a,b,mode])=>'<div'+(mode==='phrase'?' data-ck-phrase hidden':mode==='alone'?' data-ck-alone':'')+'><strong>'+e(a)+'</strong><p>'+e(b)+'</p></div>').join('')+'</aside>';
  const settingNotes=(...items)=>'<div class="ck-guide-settings-notes">'+items.map(([title,body,phrase])=>'<aside class="callout blue_bg ck-guide-notes"><div><strong>'+e(title)+'</strong><p>'+e(body)+'</p>'+(phrase?'<p data-ck-phrase hidden>'+e(phrase)+'</p>':'')+'</div></aside>').join('')+'</div>';
  const sec=(title,body)=>'<section class="guide-section ck-guide-section"><h3>'+e(title)+'</h3>'+body+'</section>';
- return '<div class="ck-guide-mode"><label><input type="checkbox" data-ck-mode /> '+e(t('Phrase Desk 사용 중','I use Phrase Desk'))+'</label><p>'+e(t('사용 환경에 맞게 설명서만 변경합니다. 실제 확장 설정에는 영향을 주지 않습니다.','Changes this guide only, not your extension settings.'))+'</p></div>'+
+ return '<div class="ck-guide-mode"><label><input type="checkbox" data-ck-mode /> '+e(t('Phrase Desk 사용 중','I use Phrase Desk'))+'</label></div>'+
  '<h2>'+t('⚡ 간단 사용 설명','⚡ Quick start')+'</h2>'+
  '<ul><li>'+t('PC: 메시지 우클릭','Desktop: right-click a message')+'</li><li>'+t('모바일: 메시지 이름·빈 여백 더블탭','Mobile: double-tap the message header or blank space')+'</li><li>'+t('문장 수정: 본문 드래그 → 연필','Passage editing: select text → pencil')+'</li></ul>'+
  '<h2>'+t('📖 사용 설명서','📖 User guide')+'</h2>'+
- '<p class="ck-guide-hint">'+t('아래 체험 패널은 실제 채팅과 API 연결에 영향을 주지 않습니다.','The examples below do not affect actual chats or API connections.')+'</p>'+
  sec(t('1. 메시지 메뉴','1. Message menu'),
   ex('menu','',t('각 메뉴를 눌러 기능을 확인해 보세요.','Select a menu item to explore its function.'))+
   notes([t('원문 복사','Copy original'),t('화면에 표시되는 내용과 관계없이 저장된 메시지의 원문을 복사합니다.','Copies the original stored message.'),'alone'],
