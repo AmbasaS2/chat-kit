@@ -28,7 +28,7 @@
 .ck-menu-item:hover,.ck-menu-item:focus-visible { background:var(--ck-hover); color:var(--ck-ink); outline:none; }
 .ck-menu-item:disabled{opacity:.38;cursor:default;}
 .ck-line { border-top:1px solid var(--ck-line); margin:3px 4px; }
-.ck-chat-info { display:grid; gap:2px; padding:4px 7px; font-size:var(--ck-ui-font); line-height:1.4; min-width:0; }
+.ck-chat-info { display:grid; gap:2px; padding:4px 7px; font-size:calc(var(--mainFontSize,15px) * .8); line-height:1.4; min-width:0; }
 .ck-chat-info-row { display:flex; align-items:baseline; gap:5px; min-width:0; }
 .ck-chat-info-label { flex:none; max-width:55%; opacity:.68; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ck-chat-info-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
