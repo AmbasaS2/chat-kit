@@ -26,4 +26,4 @@ With Phrase Desk 1.6.68 or later, Aa and the pencil share the same selection lif
 
 ### Extension settings
 
-The settings are grouped into four sections: menu triggers, chat information, individual menu items and passage editing. Menu and type sizes follow the SillyTavern theme font scale. Chat History is the last recorded number of chat-history tokens in a Chat Completion prompt.
+The settings are grouped into four sections: menu triggers, chat information, individual menu items and passage editing. Menu and settings text match the SillyTavern theme font size. Chat History is the last recorded number of chat-history tokens in a Chat Completion prompt.
