@@ -53,7 +53,7 @@ try{
         };
         if(width===360)await touchMenu('[mesid="1"] .name_text');else await menu(1);
         await fit('.ck-menu');
-        const baseMenu=await p.locator('.ck-menu').boundingBox();assert.equal(baseMenu.width,184);
+        const baseMenu=await p.locator('.ck-menu').boundingBox();assert.equal(baseMenu.width,230);
         assert.equal(await p.locator('.ck-chat-info').count(),0);
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:0,model:0,preset:0,historyTokens:0});
         await p.keyboard.press('Escape');
@@ -186,6 +186,18 @@ try{
         assert.equal((await p.locator('.ck-menu').boundingBox()).width,baseMenu.width);await fit('.ck-menu');
         assert.deepEqual(await p.locator('.ck-chat-info-label').allTextContents(),['연결 프로필','모델','프리셋','Chat History']);
         assert.deepEqual(await p.locator('.ck-chat-info-value').allTextContents(),['Profile A','provider/model-with-a-very-long-name-that-cannot-fit','Preset A','12,345t']);
+        // Chat information uses 80% of the host theme font; menu actions use 90%.
+        const menuFonts=()=>p.locator('.ck-menu').evaluate(el=>[
+            el.querySelector('.ck-chat-info-label'),el.querySelector('.ck-chat-info-value'),
+            el.querySelector('.ck-menu-item'),el.querySelector('.ck-menu-item .ck-menu-label')
+        ].map(node=>parseFloat(getComputedStyle(node).fontSize)));
+        assert.deepEqual(await menuFonts(),[12,12,13.5,13.5]);
+        await p.evaluate(()=>document.documentElement.style.setProperty('--mainFontSize','20px'));
+        try{
+            assert.deepEqual(await menuFonts(),[16,16,18,18]);
+        }finally{
+            await p.evaluate(()=>document.documentElement.style.removeProperty('--mainFontSize'));
+        }
         assert(await p.locator('.ck-chat-info-value').nth(1).evaluate(e=>e.scrollWidth>e.clientWidth&&getComputedStyle(e).textOverflow==='ellipsis'));
         assert.deepEqual(await p.evaluate(()=>fixtureInfoReads),{profile:1,model:2,preset:1,historyTokens:1});
         assert(Object.values(await p.evaluate(()=>fixtureSettings.chat_kit.chatInfo)).every(Boolean));
@@ -197,7 +209,7 @@ try{
         for(const key of ['profile','model','preset','historyTokens','labels'])await set(key,false);
         await p.locator('#ck-settings .inline-drawer-header').click();await menu(1);
         assert.equal(await p.locator('.ck-chat-info').count(),0);assert.equal((await p.locator('.ck-menu').boundingBox()).height,baseMenu.height);
-        assert.equal(await p.locator('.ck-menu-item').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
+        assert.equal(await p.locator('.ck-menu-item').first().evaluate(e=>getComputedStyle(e).fontSize),'13.5px');
 
         // Every visible top-level item is independent, including the two hide actions.
         const menuItems={
