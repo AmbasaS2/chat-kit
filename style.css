@@ -1,6 +1,6 @@
 /* Contextual tools only; no composer layout or global theme overrides. */
-/* Match ST theme text size 1:1; geometry scales separately. No JS or observer. */
-.ck-popup,.ck-pencil,.ck-settings { --ck-ui-font:var(--mainFontSize,15px); --ck-ui-unit:calc(var(--ck-ui-font) / 15); }
+/* Use 90% of the ST theme text size; keep existing geometry. No JS or observer. */
+.ck-popup,.ck-pencil,.ck-settings { --ck-ui-font:calc(var(--mainFontSize,15px) * .9); --ck-ui-unit:calc(var(--mainFontSize,15px) / 15); }
 .ck-popup,.ck-pencil {
     --ck-ink:var(--pd-ink,var(--SmartThemeBodyColor,#ddd));
     --ck-bg:var(--pd-bg,var(--SmartThemeBlurTintColor,#262626));
