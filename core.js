@@ -388,8 +388,22 @@ export function menuActions(settings, msg, count, index) {
     if(settings.menu.truncate && count>index) result.push('truncate');
     return result;
 }
+// Keep the persisted setting a string; automatic persona names may contain
+// a literal comma and are supplied as a single-element array by the caller.
+export function aliasNames(value) {
+    const parts=Array.isArray(value)?value:String(value??'').split(/[,，]/u);
+    return [...new Set(parts.map(name=>String(name??'').trim()).filter(Boolean))];
+}
+export function createAliasMasker(value, replacement) {
+    const names=aliasNames(value).sort((a,b)=>b.length-a.length);
+    if(!names.length)return text=>String(text);
+    // Alternatives are literal, longest-first; one replacement pass cannot
+    // reprocess the replacement or turn a longer name into a partial alias.
+    const pattern=new RegExp(names.map(name=>name.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('|'),'g');
+    return text=>String(text).replace(pattern,()=>String(replacement));
+}
 export function maskText(text, from, to) {
-    return from ? String(text).split(from).join(to) : String(text);
+    return createAliasMasker(from,to)(text);
 }
 export function safeSlashValue(value) {
     const s=String(value??'');

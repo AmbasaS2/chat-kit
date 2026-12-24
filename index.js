@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,maskText,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
+import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,aliasNames,createAliasMasker,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -10,7 +10,7 @@ let settings, panel, popup, pencil, selectionJob, selectionTimer, touchDown, tou
 const history=new EditHistory();
 let ownEdit=null,scrollEpoch=0,overlayFrame=0,rewriteTask=null;
 const overlayQueue=new Map();
-let aliasOn=false, masking=new Map(), listeners=[], hostListeners=[], popupAnchor=null, pairedBubble=null;
+let aliasOn=false, aliasMasker=null, masking=new Map(), listeners=[], hostListeners=[], popupAnchor=null, pairedBubble=null;
 // Extension-authored text only. ST locale is fixed for the current page; resolve once on first display.
 const UI_COPY = Object.freeze({
   "The operation could not be completed. Check the current chat or settings.": [
@@ -115,11 +115,11 @@ const UI_COPY = Object.freeze({
     "Ocultar nombre",
     "隱藏姓名"
   ],
-  "Name to hide": [
-    "隠す名前",
-    "要隐藏的姓名",
-    "Nombre que ocultar",
-    "要隱藏的姓名"
+  "Names to hide (comma-separated)": [
+    "隠す名前（カンマ区切り）",
+    "要隐藏的姓名（逗号分隔）",
+    "Nombres que ocultar (separados por comas)",
+    "要隱藏的姓名（逗號分隔）"
   ],
   "Display as": [
     "表示名",
@@ -878,9 +878,7 @@ function restoreMask(){
     masking.clear();
 }
 function applyMask(mes){
-    if(!aliasOn||!mes)return;
-    const from=aliasSource(),to=settings.aliasReplacement;
-    if(!from||!to)return;
+    if(!aliasOn||!aliasMasker||!mes)return;
     for(const body of mes.querySelectorAll('.mes_text,.name_text')){
         const walker=document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
         let text;
@@ -888,7 +886,7 @@ function applyMask(mes){
             if(text.parentElement?.closest('script,style,textarea,input,button,svg,code,pre,[hidden]'))continue;
             const existing=masking.get(text);
             if(existing&&text.nodeValue===existing.masked)continue;
-            const old=text.nodeValue,masked=maskText(old,from,to);
+            const old=text.nodeValue,masked=aliasMasker(old);
             if(old!==masked){masking.set(text,{original:old,masked});text.nodeValue=masked;}
         }
     }
@@ -897,7 +895,10 @@ function applyMask(mes){
 }
 function applyMaskVisible(){if(aliasOn)for(const mes of document.querySelectorAll('#chat .mes'))applyMask(mes);}
 function applyAliasState(active){
-    restoreMask();aliasOn=!!active;
+    restoreMask();
+    const names=active?aliasNames(settings.aliasAuto?[aliasSource()]:aliasSource()):[];
+    aliasOn=names.length>0&&!!settings.aliasReplacement;
+    aliasMasker=aliasOn?createAliasMasker(names,settings.aliasReplacement):null;
     if(aliasOn)applyMaskVisible();
 }
 function aliasMenu(target,x,y){
@@ -905,13 +906,14 @@ function aliasMenu(target,x,y){
     panelHeader(el,tr('Capture alias','이름 가리기'),()=>openMenu(target,x,y));
     const from=node('input','text_pole'),to=node('input','text_pole');
     from.value=aliasSource()||'';to.value=settings.aliasReplacement||'user';
-    field(el,tr('Name to hide','대상 이름'),from);field(el,tr('Display as','표시할 이름'),to);
+    field(el,tr('Names to hide (comma-separated)','대상 이름 (쉼표로 구분)'),from);field(el,tr('Display as','표시할 이름'),to);
     const actions=node('div','ck-actions');
     if(aliasOn)actions.append(button(tr('Unmask','해제'),()=>{applyAliasState(false);removePopup();}));
     actions.append(button(tr('Apply','적용'),()=>{
         const source=from.value.trim(),replacement=to.value.trim();
-        if(!source||!replacement)return notify(tr('Enter both names.','이름을 입력해 주세요.'),'warning');
-        settings.aliasAuto=source===host.name1;settings.aliasSource=settings.aliasAuto?'':source;settings.aliasReplacement=replacement;
+        const auto=source===host.name1,names=aliasNames(auto?[source]:source);
+        if(!names.length||!replacement)return notify(tr('Enter both names.','이름을 입력해 주세요.'),'warning');
+        settings.aliasAuto=auto;settings.aliasSource=auto?'':names.join(', ');settings.aliasReplacement=replacement;
         saveSettings();applyAliasState(true);removePopup();
     }));el.append(actions);place(el,x,y);
 }
@@ -988,7 +990,7 @@ function addChatInfo(el,target){
         const label=tr(en,kr);let value;
         try{value=read(key);}catch{}
         value=String(value||tr('Unavailable','미확인'));
-        if(aliasOn)value=maskText(value,aliasSource(),settings.aliasReplacement);
+        if(aliasOn&&aliasMasker)value=aliasMasker(value);
         const row=node('div','ck-chat-info-row');
         const detail=key==='historyTokens'?tr('Last recorded chat history included in a Chat Completion prompt, not a live total.','ST의 최근 Chat Completion 프롬프트에 포함된 채팅 기록 집계값입니다. 전체 채팅의 실시간 합계가 아닙니다.'):'';
         row.title=label+': '+value+(detail?'\n'+detail:'');
@@ -1805,7 +1807,7 @@ function boot(){
     listen(window,'resize',repositionPopup,{passive:true});
     listen(window,'scroll',()=>{resetTouch();clearSelection();},{passive:true,capture:true});
     if(window.visualViewport){listen(window.visualViewport,'resize',repositionPopup,{passive:true});listen(window.visualViewport,'scroll',repositionPopup,{passive:true});}
-    bindHost('CHAT_CHANGED',()=>{closeAll();restoreMask();aliasOn=false;history.clear();clearOverlayQueue();queueMountedOverlays();});
+    bindHost('CHAT_CHANGED',()=>{closeAll();applyAliasState(false);history.clear();clearOverlayQueue();queueMountedOverlays();});
     bindHost('MESSAGE_EDITED',idx=>{resetTouch();const msg=ctx().chat[Number(idx)];if(msg&&msg!==ownEdit)history.drop(msg);});
     bindHost('MESSAGE_SWIPE_DELETED',()=>{resetTouch();history.clear();});
     for(const name of ['MESSAGE_RECEIVED','USER_MESSAGE_RENDERED','CHARACTER_MESSAGE_RENDERED','MESSAGE_UPDATED','MESSAGE_SWIPED','MORE_MESSAGES_LOADED']){
@@ -1814,6 +1816,6 @@ function boot(){
     bindHost('MESSAGE_DELETED',()=>{closeAll();history.prune(ctx().chat);clearOverlayQueue();queueMountedOverlays();if(aliasOn)for(const text of masking.keys())if(!text.isConnected)masking.delete(text);});
     queueMountedOverlays();
     globalThis[CK_SYNC]=onPhraseSelectionReady;
-    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();removePopup();clearLocalSelection();resetTouch();document.documentElement.classList.remove('ck-mobile-double-tap');restoreMask();history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
+    globalThis[INSTANCE]={dispose(){if(globalThis[CK_SYNC]===onPhraseSelectionReady)delete globalThis[CK_SYNC];discardRewrite();removePopup();clearLocalSelection();resetTouch();document.documentElement.classList.remove('ck-mobile-double-tap');applyAliasState(false);history.clear();clearOverlayQueue();panel?.remove();for(const f of listeners.splice(0))f();for(const f of hostListeners.splice(0))f();}};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();

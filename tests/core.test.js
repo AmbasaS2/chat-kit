@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hashText,sourceOf,cachedTranslation,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,recentHistoryTokens,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
+import {hashText,sourceOf,cachedTranslation,snapshot,current,originalSpan,replaceSpan,selectionEdit,activeCanonical,swipeDeletionOrder,menuActions,settingsWithDefaults,recentHistoryTokens,aliasNames,createAliasMasker,maskText,safeSlashValue,manualSpan,displayPatch,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns} from '../core.js';
 import {parseProfileList,modelCommands,applyModel,applyPreset,samplingValues} from '../connection.js';
 
 test('source and swipe identity reject stale target',()=>{
@@ -263,4 +263,18 @@ test('copy translation is independent, uses verified cached target-only text and
     msg.extra.display_text='수정한 번역문.';msg.extra.phraseDeskDisplayHash=hashText(msg.extra.display_text)+':'+msg.extra.display_text.length;
     assert.equal(cachedTranslation(msg),'수정한 번역문.');
     msg.extra.display_text='다른 확장의 표시';assert.equal(cachedTranslation(msg),'새로운 장면.');
+});
+
+test('comma-separated display aliases replace longer overlapping names once, literally',()=>{
+    assert.deepEqual(aliasNames(' Rowan, Rowan Vale， Rowan, , Vale '),['Rowan','Rowan Vale','Vale']);
+    assert.deepEqual(aliasNames(' , ， '),[]);
+    const mask=createAliasMasker('Rowan, Rowan Vale','guest');
+    assert.equal(mask('Rowan Vale met Rowan. ROWAN.'),'guest met guest. ROWAN.');
+    assert.equal(mask('Rowan Vale and Rowan Vale'), 'guest and guest');
+    assert.equal(maskText('Rowan and Rowan Vale','Rowan, Rowan Vale','Rowan Vale'),'Rowan Vale and Rowan Vale');
+    assert.equal(maskText('A+B, A.B, [Name], AAB','A+B, A.B, [Name]','$&'),'$&, $&, $&, AAB');
+    assert.equal(maskText('Rowan, Jr. met Rowan.',['Rowan, Jr.'],'guest'),'guest met Rowan.');
+    assert.equal(maskText('unmodified',' , ','guest'),'unmodified');
+    const s=settingsWithDefaults({aliasAuto:false,aliasSource:'Rowan, Rowan Vale',aliasReplacement:'guest'});
+    assert.equal(settingsWithDefaults(JSON.parse(JSON.stringify(s))).aliasSource,'Rowan, Rowan Vale');
 });

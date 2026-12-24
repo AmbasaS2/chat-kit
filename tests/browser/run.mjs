@@ -298,6 +298,24 @@ try{
         assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'user');assert.equal(await p.evaluate(()=>fixtureChat[0].name),'Alex');
         await menu(1);await p.getByRole('button',{name:/이름 가리기/}).click();await p.getByRole('button',{name:'해제',exact:true}).click();
         assert.equal(await p.locator('[mesid="0"] .name_text').innerText(),'Alex');
+        // Multiple names share a display alias. Long names match first and
+        // neither persisted messages nor source strings are modified.
+        const hiddenBody=p.locator('[mesid="2"] .mes_text');
+        const actualBody=await hiddenBody.textContent();
+        await hiddenBody.evaluate(e=>{e.textContent='Alex Example waved to Alex.';});
+        await menu(1);await p.getByRole('button',{name:'이름 가리기',exact:true}).click();
+        const aliasFields=p.locator('.ck-dialog input');
+        await aliasFields.nth(0).fill('Alex, Alex Example');await aliasFields.nth(1).fill('guest');
+        await p.getByRole('button',{name:'적용',exact:true}).click();
+        assert.equal(await hiddenBody.textContent(),'guest waved to guest.');
+        assert.equal(await p.locator('[mesid="0"] .name_text').textContent(),'guest');
+        assert.equal(await p.evaluate(()=>fixtureChat[2].mes),'Alex waved.');
+        await menu(1);await p.getByRole('button',{name:/이름 가리기/}).click();
+        assert.equal(await p.locator('.ck-dialog input').nth(0).inputValue(),'Alex, Alex Example');
+        assert.equal(await p.locator('.ck-dialog input').nth(1).inputValue(),'guest');
+        await p.getByRole('button',{name:'해제',exact:true}).click();
+        assert.equal(await hiddenBody.textContent(),'Alex Example waved to Alex.');
+        await hiddenBody.evaluate((e,text)=>{e.textContent=text;},actualBody);
         await menu(1);await p.getByRole('button',{name:'연결 설정',exact:true}).click();await p.getByText('Model A',{exact:true}).waitFor();await fit('.ck-dialog');
         await p.getByRole('button',{name:/프리셋.*Preset A/}).click();await p.getByRole('button',{name:'Preset B',exact:true}).click();await p.locator('.ck-dialog .ck-current').filter({hasText:'Preset B'}).waitFor();
         await p.getByRole('button',{name:'닫기',exact:true}).click();
