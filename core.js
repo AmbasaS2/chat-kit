@@ -453,3 +453,40 @@ export class EditHistory {
     prune(chat){this.records=this.records.filter(r=>chat.includes(r.msg));}
     clear(){this.records=[];}
 }
+
+// Locate the inner translation when the selection includes Phrase Desk's
+// enclosing brackets or a complete source/translation pair.
+export function bilingualSelection(msg,display,selected){
+    if(!selected)return null;
+    const source=readable(sourceOf(msg));
+    const pairs={'[':']','(':')','{':'}'};
+    let text=selected.text,offset=selected.start;
+    if(/^["“「『«].+["”」』»]$/s.test(text)){
+        text=text.slice(1,-1);offset++;
+    }
+    const closeChar=text.at(-1);
+    if(!Object.values(pairs).includes(closeChar))return selected;
+    for(let i=0;i<text.length;i++){
+        const close=pairs[text[i]];
+        if(!close||close!==closeChar)continue;
+        const left=offset+i;
+        const before=readable(display.slice(0,left));
+        const prefix=readable(text.slice(0,i));
+        const adjacent=before.split(/[\]})]/).at(-1).trim();
+        const anchor=prefix||adjacent;
+        if(!anchor||!source.includes(anchor)||!before.endsWith(anchor))continue;
+        const inner=text.slice(i+1,-1);
+        if(!inner.trim()||inner.includes(close))continue;
+        const start=left+1+inner.length-inner.trimStart().length;
+        return {start,end:start+inner.trim().length,text:inner.trim()};
+    }
+    return selected;
+}
+
+export function rewriteTarget(job){
+    if(job.span)return {source:job.target.source,span:job.span,field:'original'};
+    if(job.fullDisplay||!job.view||!job.displaySpan)return null;
+    const {start,end,text}=job.displaySpan;
+    if(!text.trim()||job.view.text.slice(start,end)!==text)return null;
+    return {source:job.view.text,span:job.displaySpan,field:'translation'};
+}

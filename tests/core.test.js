@@ -278,3 +278,33 @@ test('comma-separated display aliases replace longer overlapping names once, lit
     const s=settingsWithDefaults({aliasAuto:false,aliasSource:'Rowan, Rowan Vale',aliasReplacement:'guest'});
     assert.equal(settingsWithDefaults(JSON.parse(JSON.stringify(s))).aliasSource,'Rowan, Rowan Vale');
 });
+
+import {bilingualSelection,rewriteTarget} from '../core.js';
+test('bilingual wrapper and pair selections resolve just the translation before matching',()=>{
+    for(const [l,r] of [['[',']'],['(',')'],['{','}']]){
+        const msg=fixture(),wrapped=l+'방이 조용했다.'+r;
+        const display='The door opened. '+l+'문이 열렸다.'+r+'\nThe room was quiet.\n'+wrapped;
+        msg.extra.display_text=display;
+        for(const selected of [wrapped,'The room was quiet.\n'+wrapped,'방이 조용했다.']){
+            const inner=bilingualSelection(msg,display,originalSpan(display,selected));
+            assert.equal(inner.text,'방이 조용했다.');
+            const hit=selectionEdit(msg,inner.text);
+            assert.equal(hit.text,'The room was quiet.');
+            assert.equal(rewriteTarget({span:hit,target:{source:msg.mes}}).field,'original');
+        }
+    }
+});
+test('unaligned AI edit replaces only the selected display occurrence and keeps brackets and source',()=>{
+    const msg=fixture(),raw=msg.mes;
+    const display='The door opened. [네.]\nThe room was quiet. [네.]';
+    const start=display.lastIndexOf('네.');
+    const span=originalSpan(display,'네.',{full:display,start,end:start+2});
+    const job={target:{source:raw},view:{text:display},displaySpan:span};
+    const ai=rewriteTarget(job);
+    assert.equal(ai.field,'translation');
+    assert.equal(replaceSpan(ai.source,ai.span,'그래.'),'The door opened. [네.]\nThe room was quiet. [그래.]');
+    assert.equal(msg.mes,raw);
+    assert.equal(rewriteTarget({...job,fullDisplay:true}),null);
+    assert.equal(rewriteTarget({...job,view:{text:'changed'}}),null);
+    assert.equal(rewriteTarget({target:job.target}),null);
+});

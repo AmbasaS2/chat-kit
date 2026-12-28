@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,aliasNames,createAliasMasker,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
+import {bilingualSelection,rewriteTarget,settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,aliasNames,createAliasMasker,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -1285,6 +1285,13 @@ function resolveEditJob(job){
     if(view&&shown!==source){
         // Match against the currently displayed translation, including any local edits.
         job.displaySpan=originalSpan(view.text,job.text,context);
+        const inner=bilingualSelection(job.target.msg,view.text,job.displaySpan);
+        if(inner&&inner!==job.displaySpan){
+            job.displaySpan=inner;
+            job.text=inner.text;
+            job.context={full:view.text,start:inner.start,end:inner.end,selected:inner.text,
+                before:view.text.slice(Math.max(0,inner.start-160),inner.start),after:view.text.slice(inner.end,inner.end+160)};
+        }
         if(!job.displaySpan&&view.text.trim()){
             job.displaySpan={start:0,end:view.text.length,text:view.text};job.fullDisplay=true;
         }
@@ -1299,8 +1306,8 @@ function resolveEditJob(job){
                 job.span=selectionEdit(job.target.msg,span.text,{full:basis,start:span.start,end:span.end,
                     before:basis.slice(Math.max(0,span.start-160),span.start),after:basis.slice(span.end,span.end+160)});
                 job.corrected=true;
-            }else if(!view.patch&&!native)job.span=selectionEdit(job.target.msg,job.text,context);
-        }else if(!view.patch)job.span=selectionEdit(job.target.msg,job.text,context);
+            }else if(!view.patch&&!native)job.span=selectionEdit(job.target.msg,job.text,job.context);
+        }else if(!view.patch)job.span=selectionEdit(job.target.msg,job.text,job.context);
     }else job.span=originalSpan(job.target.source,job.text,context);
     openEditor(job);
 }
@@ -1469,9 +1476,13 @@ function showRewriteStatus(task,state){
 }
 async function beginRewrite(job,draft){
     if(rewriteTask)return notify(tr('Finish or close the existing rewrite first.','진행 중인 AI 수정 결과를 먼저 처리해 주세요.'),'warning');
-    if(!job.span||!current(scope(),job.target)||blocked())return notify(tr('The selected message changed.','선택한 메시지가 변경되었습니다.'),'warning');
+    const target=rewriteTarget(job);
+    if(!target||!current(scope(),job.target)||blocked())return notify(tr('The selected message changed.','선택한 메시지가 변경되었습니다.'),'warning');
     if(host.main_api!=='openai')return notify(tr('AI rewriting requires an active Chat Completion connection.','AI 수정은 Chat Completion 연결에서 사용할 수 있습니다.'),'warning');
-    if(!draft.original.trim()||!draft.instruction.trim()||replaceSpan(job.target.source,job.span,draft.original)==null)return notify(tr('Enter a valid original and edit instruction.','원문과 수정 지시를 확인해 주세요.'),'warning');
+    const {source,span,field}=target;
+    if(field==='translation'&&translationView(job.target.msg)?.text!==source)
+        return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
+    if(!draft[field]?.trim()||!draft.instruction.trim()||replaceSpan(source,span,draft[field])==null)return notify(tr('Enter a valid original and edit instruction.','원문과 수정 지시를 확인해 주세요.'),'warning');
     const status=node('div','ck-popup ck-rewrite-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const task={job,draft,controller:new AbortController(),status,state:'pending',cleanups:[]};
     rewriteTask=task;
@@ -1486,11 +1497,11 @@ async function beginRewrite(job,draft){
     try{
         const {requestRewrite}=await import('./edit-actions.js');
         task.controller.signal.throwIfAborted();
-        const replacement=await requestRewrite({host,source:job.target.source,span:job.span,draft:draft.original,
+        const replacement=await requestRewrite({host,source,span,draft:draft[field],
             instruction:draft.instruction,signal:task.controller.signal});
         if(rewriteTask!==task||task.state!=='pending')return;
         if(!current(scope(),job.target)){discardRewrite(task);return;}
-        task.draft={...draft,original:replacement};task.state='complete';showRewriteStatus(task,'complete');
+        task.draft={...draft,[field]:replacement};task.state='complete';showRewriteStatus(task,'complete');
     }catch{
         if(rewriteTask!==task||task.state!=='pending')return;
         if(!current(scope(),job.target)){discardRewrite(task);return;}
@@ -1533,6 +1544,7 @@ function openEditor(job,draft=null){
     const el=makePopup('ck-editor ck-dialog');el.setAttribute('role','dialog');
     panelHeader(el,tr('Edit selected text','문장 수정'));
     const target=job.target,manual=!job.span,span=job.span??{start:0,end:target.source.length,text:target.source};
+    const aiTarget=rewriteTarget(job),translationOnly=aiTarget?.field==='translation';
     const orig=node('textarea',manual?'ck-text ck-original-full':'ck-text');orig.rows=manual?7:5;orig.value=draft?.original??span.text;
     field(el,manual?tr('Full original (no verified match)','원문 전체 (자동 대응 없음)'):tr('Original','원문'),orig);
     let translated=null;
@@ -1546,6 +1558,7 @@ function openEditor(job,draft=null){
         field(el,job.fullDisplay?tr('Full translation','전체 번역문'):tr('Translation','번역문'),translated);
         if(translated.readOnly)el.append(node('div','ck-hint',tr('Translation is shown for reference.','번역문은 참고용입니다.')));
     }
+    if(translationOnly)el.append(node('div','ck-hint',tr('AI edits only the selected translation.','AI는 선택한 번역문만 수정합니다.')));
     let instruction=null;
     const fork=forkOption(el,job,draft);
     let forkTouched=!!draft;
@@ -1580,10 +1593,10 @@ function openEditor(job,draft=null){
         label.append(instruction);el.insertBefore(label,fork?.closest('label')||sync?.closest('label')||actions);
     };
     const ai=button(draft?tr('Rewrite','재작성'):tr('AI edit','AI 수정'),()=>{
-        if(!settings.selectionEdit||manual)return;
+        if(!settings.selectionEdit||!aiTarget)return;
         if(!instruction){
             revealInstruction();ai.textContent=tr('Rewrite','재작성');
-            if(fork&&!forkTouched&&!fork.disabled&&canSaveFork(target))fork.checked=true;
+            if(!translationOnly&&fork&&!forkTouched&&!fork.disabled&&canSaveFork(target))fork.checked=true;
             placeEditor(el);instruction.focus({preventScroll:true});return;
         }
         void beginRewrite(job,{original:orig.value,translation:translated?.value,instruction:instruction.value,newSwipe:!!fork?.checked,retranslate:direction==='forward'&&!!sync?.checked});
@@ -1672,12 +1685,12 @@ function openEditor(job,draft=null){
             if(!controller?.signal.aborted)notify(reverse&&!committing?tr('Could not apply the translation to the original. No edit was saved.','번역문을 원문에 반영하지 못했습니다. 수정 사항을 저장하지 않았습니다.'):errorText(),'error');
         }finally{
             if(popup===el){
-                delete el._ckSaveAbort;save.disabled=false;ai.disabled=manual;orig.disabled=false;if(translated)translated.disabled=false;
+                delete el._ckSaveAbort;save.disabled=false;ai.disabled=!aiTarget;orig.disabled=false;if(translated)translated.disabled=false;
                 syncOptions();
             }
         }
     });
-    ai.disabled=manual;
+    ai.disabled=!aiTarget;
     actions.append(button(tr('Cancel','취소'),removePopup),ai,save);el.append(actions);
     if(draft)revealInstruction();
     syncOptions();placeEditor(el);
