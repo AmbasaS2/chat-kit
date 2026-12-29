@@ -180,6 +180,15 @@ function removeSelectedSpan(source,span){
     }else if(l&&r&&l[0]===r[0])return null; // do not merge mismatched delimiter runs
     return left+right;
 }
+// Explicit edits are allowed to change formatting. Never splice a stale range.
+export function manualReplace(source,span,value){
+    if(!span||span.start<0||span.end>source.length||span.start>=span.end||
+        source.slice(span.start,span.end)!==span.text)return null;
+    if(value==='')return removeSelectedSpan(source,span)??(source.slice(0,span.start)+source.slice(span.end));
+    return source.slice(0,span.start)+value+source.slice(span.end);
+}
+export const sameEditorText=(a,b)=>a.replace(/\r\n?/g,'\n')===b.replace(/\r\n?/g,'\n');
+
 export function replaceSpan(source,span,replacement){
     if(!span||source.slice(span.start,span.end)!==span.text)return null;
     if(replacement==='')return removeSelectedSpan(source,span);

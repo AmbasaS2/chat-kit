@@ -2,7 +2,7 @@ import * as host from '../../../../script.js';
 import {getContext, extension_settings} from '../../../../scripts/extensions.js';
 import {hideChatMessageRange} from '../../../../scripts/chats.js';
 import {executeSlashCommandsWithOptions} from '../../../../scripts/slash-commands.js';
-import {bilingualSelection,rewriteTarget,settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,compatibleMarkup,swipeDeletionOrder,menuActions,aliasNames,createAliasMasker,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
+import {bilingualSelection,rewriteTarget,settingsWithDefaults,recentHistoryTokens,snapshot,current,sourceOf,cachedTranslation,selectionEdit,replaceSpan,manualReplace,sameEditorText,swipeDeletionOrder,menuActions,aliasNames,createAliasMasker,safeSlashValue,originalSpan,activeCanonical,readableText,displayKey,applyDisplayPatch,mapCorrectedSelection,EditHistory,visibilityRuns,canFork} from './core.js';
 import {parseProfileList,parseProfile,connectionSnapshot,applyModel,applyPreset,samplingValues} from './connection.js';
 
 const NS='chat_kit', BRIDGE=Symbol.for('phrase-desk.chat-kit.v1'), PD_SYNC=Symbol.for('phrase-desk.selection-sync.v1'), CK_SYNC=Symbol.for('chat-kit.selection-ready.v1'), INSTANCE=Symbol.for('chat-kit.instance');
@@ -1482,7 +1482,7 @@ async function beginRewrite(job,draft){
     const {source,span,field}=target;
     if(field==='translation'&&translationView(job.target.msg)?.text!==source)
         return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
-    if(!draft[field]?.trim()||!draft.instruction.trim()||replaceSpan(source,span,draft[field])==null)return notify(tr('Enter a valid original and edit instruction.','원문과 수정 지시를 확인해 주세요.'),'warning');
+    if(!draft[field]?.trim()||!draft.instruction.trim()||manualReplace(source,span,draft[field])==null)return notify(tr('Enter a valid original and edit instruction.','원문과 수정 지시를 확인해 주세요.'),'warning');
     const status=node('div','ck-popup ck-rewrite-status');status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     const task={job,draft,controller:new AbortController(),status,state:'pending',cleanups:[]};
     rewriteTask=task;
@@ -1568,7 +1568,7 @@ function openEditor(job,draft=null){
     const reverseLabel=tr('Apply to original after saving (optional API request)','저장 후 원문에 반영 (선택 시 API 호출)');
     const sync=hasPD?editCheck(el,forwardLabel,!!draft?.retranslate):null;
     let direction='forward';
-    const changes=()=>({sourceChanged:orig.value!==span.text,translationChanged:!!translated&&!translated.readOnly&&translated.value!==initialTranslation});
+    const changes=()=>({sourceChanged:!sameEditorText(orig.value,span.text),translationChanged:!!translated&&!translated.readOnly&&!sameEditorText(translated.value,initialTranslation)});
     const syncOptions=()=>{
         const {sourceChanged,translationChanged}=changes();
         const nextDirection=translationChanged&&!sourceChanged?'reverse':'forward';
@@ -1604,8 +1604,8 @@ function openEditor(job,draft=null){
     const save=button(tr('Save','저장'),async()=>{
         if(!current(scope(),target)||blocked()){if(!el._ckSaveAbort)removePopup();return notify(tr('The message changed.','메시지가 변경되었습니다.'),'warning');}
         const {sourceChanged,translationChanged}=changes();
-        let next=replaceSpan(target.source,span,orig.value.trim()?orig.value:'');
-        if(next==null)return notify(tr('Keep protected formatting, or select a complete formatted span.','서식이 보호된 구간입니다. 서식을 유지하거나 완전한 강조 구간을 선택해 주세요.'),'warning');
+        let next=sourceChanged?manualReplace(target.source,span,orig.value.trim()?orig.value:''):target.source;
+        if(next==null)return notify(tr('The selected text changed.','선택한 원문이 변경되었습니다.'),'warning');
         if(!next.trim())return notify(tr('Use the message menu to delete the entire message.','메시지 전체 삭제는 우클릭 메뉴에서 해 주세요.'),'warning');
         if(next===target.source&&!translationChanged){removePopup();return;}
         const reverse=translationChanged&&!sourceChanged&&direction==='reverse'&&!!sync?.checked&&canPair;
@@ -1615,15 +1615,14 @@ function openEditor(job,draft=null){
         const view=translationView(target.msg);
         let nextDisplay=view?.text;
         if(translationChanged){
-            if(!translation.trim()||!compatibleMarkup(initialTranslation,translation))
-                return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
+            if(!translation.trim())return notify(tr('Enter a translation.','번역문을 입력해 주세요.'),'warning');
             if(!view||view.key!==job.view?.key||view.text!==job.view.text)
                 return notify(tr('The translation changed.','번역문이 변경되었습니다.'),'warning');
             const displaySpan=canPair?originalSpan(view.text,initialTranslation,job.context):job.displaySpan;
-            nextDisplay=displaySpan&&replaceSpan(view.text,displaySpan,translation);
+            nextDisplay=displaySpan&&manualReplace(view.text,displaySpan,translation);
             // The native canonical bridge may render an aligned pair even if the
             // exact displayed projection has different formatting.
-            if(!canPair&&(!nextDisplay||!nextDisplay.trim()))return notify(tr('Keep the existing translation formatting.','기존 번역문 서식을 유지해 주세요.'),'warning');
+            if(!canPair&&(!nextDisplay||!nextDisplay.trim()))return notify(tr('Select the translation again.','번역문 위치를 찾지 못했습니다. 다시 선택해 주세요.'),'warning');
         }
         let committing=false;
         const controller=reverse?new AbortController():null;

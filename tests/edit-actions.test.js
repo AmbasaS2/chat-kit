@@ -9,7 +9,7 @@ test('rewrite sends only a bounded passage, neighboring message text and instruc
     assert.deepEqual(JSON.parse(messages[1].content),{before:'He ',selected:'**smiled**',after:'. She left.',instruction:'More playful.'});
     assert.equal(rewriteResult('{"replacement":"**grinned**"}',source,span),'**grinned**');
     assert.equal(rewriteResult('```json\n{"replacement":"**grinned**"}\n```',source,span),'**grinned**');
-    for(const raw of ['not json','{"replacement":""}','{"replacement":"grinned"}','{"replacement":"**grinned**","other":"x"}'])assert.throws(()=>rewriteResult(raw,source,span));
+    for(const raw of ['not json','{"replacement":""}','{"replacement":"**grinned**","other":"x"}'])assert.throws(()=>rewriteResult(raw,source,span));
 });
 function fixture(){
     const m={mes:'old',swipe_id:0,swipes:['old'],swipe_info:[{extra:{}}],extra:{display_text:'translated',phraseDesk:{stored:true}}};
@@ -44,5 +44,32 @@ test('reverse edit uses only the verified original and edited translation, prese
     assert.deepEqual(JSON.parse(messages[1].content),{before:'He paused. ',selected:'He smiled.',after:'',previousTranslation:'그는 미소 지었다.',translation:'그는 웃었다.'});
     assert.equal(rewriteResult('{"replacement":"He laughed."}',source,span),'He laughed.');
     assert.throws(()=>reverseMessages(source,{...span,start:0},'그는 미소 지었다.','그는 웃었다.'));
-    assert.throws(()=>reverseMessages(source,span,'**미소**','웃었다.'));
+    assert.doesNotThrow(()=>reverseMessages(source,span,'**미소**','웃었다.'));
+});
+
+import {manualReplace,sameEditorText} from '../core.js';
+test('manual edits preserve surrounding text and reject stale selections',()=>{
+    const span={start:1,end:6,text:'**a**'};
+    assert.equal(manualReplace('x**a**y',span,'b'),'xby');
+    assert.equal(manualReplace('x**c**y',span,'b'),null);
+    assert.ok(sameEditorText('<info>\r\n_</info>','<info>\n_</info>'));
+});
+test('restore missing, mismatched and partial AI markers without guessing protected content',()=>{
+    const fix=(text,replacement,draft)=>rewriteResult(JSON.stringify({replacement}),text,{start:0,end:text.length,text},draft);
+    assert.equal(fix('**smiled**','grinned'),'**grinned**');
+    assert.equal(fix('**smiled**','*grinned'),'**grinned**');
+    assert.equal(fix('He **smiled**.','He laughed.'),'He **laughed**.');
+    assert.equal(fix('[안녕]','반가워]'),'[반가워]');
+    assert.equal(fix('**a**','b','a'),'b');
+    assert.throws(()=>fix('<b>a</b>','b'));
+    assert.throws(()=>fix('a {{user}}','a'));
+    assert.throws(()=>fix('a','<i>a</i>'));
+});
+
+test('uncertain emphasis remains reviewable only for a draft',()=>{
+    const text='He **went** home.',span={start:0,end:text.length,text};
+    const raw=JSON.stringify({replacement:'They returned.'});
+    assert.equal(rewriteResult(raw,text,span,text,true),'They returned.');
+    assert.throws(()=>rewriteResult(raw,text,span));
+    assert.throws(()=>rewriteResult('{"replacement":"<div>unsafe</div>"}',text,span,text,true));
 });
