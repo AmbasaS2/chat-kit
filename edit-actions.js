@@ -48,7 +48,7 @@ export function rewriteMessages(source, span, draft, instruction) {
 // Anchor missing markers to unchanged text on either side of a rewrite.
 // Only strip emphasis from model output, never tags, code or placeholders.
 function restoreFormatting(before,output,preview){
-    const outer=[['[',']'],['“','”'],['「','」'],['"','"']];
+    const outer=[['[',']'],['(',')'],['（','）'],['【','】'],['『','』'],['“','”'],['「','」'],['"','"']];
     for(const [open,close] of outer){
         if(before.startsWith(open)&&before.endsWith(close)&&before.length>2&&
            !before.slice(1,-1).includes(open)&&!before.slice(1,-1).includes(close)&&
@@ -94,15 +94,23 @@ function restoreFormatting(before,output,preview){
     return result;
 }
 
-export function rewriteResult(raw, source, span, draft=span.text, preview=false) {
+export function rewriteResult(raw, source, span, draft=span.text, preview=false, complete=false) {
     if (typeof raw !== 'string') throw Error('Invalid response');
     let value=raw.trim();
     const fenced=/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(value);
     if(fenced)value=fenced[1].trim();
-    const parsed=JSON.parse(value);
-    if(!parsed||Object.keys(parsed).length!==1||typeof parsed.replacement!=='string'||!parsed.replacement.trim()||
+    // Match exactly one complete JSON string. Never infer the end of prose,
+    // accept extra fields, or normalize characters inside the replacement.
+    const match=/^[{｛]\s*(?:"replacement"|replacement|“replacement”)\s*[:：]\s*("(?:[^"\\]|\\[\s\S])*")\s*[,，]?\s*([}｝\]］]?)$/u.exec(value);
+    if(!match){
+        JSON.parse(value);
+        throw Error('Invalid replacement');
+    }
+    if(!complete&&!['}','｝'].includes(match[2]))throw new SyntaxError('Invalid edit envelope');
+    const replacement=JSON.parse(match[1].replace(/[\r\n\t]/g,c=>JSON.stringify(c).slice(1,-1)));
+    if(!replacement.trim()||
         manualReplace(source,span,draft)==null)throw Error('Invalid replacement');
-    return restoreFormatting(draft,parsed.replacement,preview);
+    return restoreFormatting(draft,replacement,preview);
 }
 
 export async function requestRewrite({host,source,span,draft,instruction,signal}) {
@@ -127,12 +135,26 @@ async function requestReplacement({host,source,span,draft,messages,signal}){
     // non-streamed response, and its own abort signal. No generation UI or global
     // stop event is invoked. Never change the user's model or profile.
     const {sendOpenAIRequest}=await import('../../../../scripts/openai.js');
-    signal.throwIfAborted();
-    if(host.main_api!=='openai'||host.isGenerating?.())throw Error('Connection unavailable');
-    const data=await sendOpenAIRequest('quiet',messages,signal);
-    signal.throwIfAborted();
-    if(data?.choices?.[0]?.finish_reason==='length'||data?.stop_reason==='max_tokens')throw Error('Incomplete edit');
-    return rewriteResult(host.extractMessageFromData(data,'openai'),source,span,draft,draft!==undefined);
+    return requestEditResult({host,source,span,draft,messages,signal},sendOpenAIRequest);
+}
+
+export async function requestEditResult({host,source,span,draft,messages,signal},send){
+    for(let attempt=0;attempt<2;attempt++){
+        signal.throwIfAborted();
+        if(host.main_api!=='openai'||host.isGenerating?.())throw Error('Connection unavailable');
+        const request=attempt?messages.map(m=>m.role==='system'?{...m,content:m.content+
+            '\nReturn exactly {"replacement":"..."}. Escape quotes and line breaks inside the string. Close all delimiters.'}:m):messages;
+        const data=await send('quiet',request,signal);
+        signal.throwIfAborted();
+        const finish=data?.choices?.[0]?.finish_reason??data?.finish_reason??data?.stop_reason;
+        if(data?.error||data?.truncated||/length|max|content_filter/i.test(finish))throw Error('Incomplete edit');
+        const complete=/^(stop|end_turn|stop_sequence|completed)$/i.test(finish);
+        const raw=host.extractMessageFromData(data,'openai');
+        try{return rewriteResult(raw,source,span,draft,draft!==undefined,complete);}
+        catch(error){
+            if(attempt||!complete||!(error instanceof SyntaxError))throw error;
+        }
+    }
 }
 
 export async function appendManualSwipe({host,target,next,isCurrent,isSameChat}) {

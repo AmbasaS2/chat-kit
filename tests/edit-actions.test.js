@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rewriteMessages,reverseMessages,rewriteResult,appendManualSwipe} from '../edit-actions.js';
+import {rewriteMessages,reverseMessages,rewriteResult,requestEditResult,appendManualSwipe} from '../edit-actions.js';
 import {canFork,snapshot} from '../core.js';
 
 test('rewrite sends only a bounded passage, neighboring message text and instruction',()=>{
@@ -72,4 +72,26 @@ test('uncertain emphasis remains reviewable only for a draft',()=>{
     assert.equal(rewriteResult(raw,text,span,text,true),'They returned.');
     assert.throws(()=>rewriteResult(raw,text,span));
     assert.throws(()=>rewriteResult('{"replacement":"<div>unsafe</div>"}',text,span,text,true));
+});
+
+test('edit and reverse requests recover only closed prose and retry syntax once',async()=>{
+    const source='(winter)',span={start:0,end:source.length,text:source};
+    const host={main_api:'openai',extractMessageFromData:data=>data.text};
+    const messages=[{role:'system',content:'Edit.'},{role:'user',content:'winter'}];
+    const run=(replies,finish='stop',draft)=>requestEditResult({host,source,span,draft,messages,signal:new AbortController().signal},
+        async()=>({text:replies.shift(),finish_reason:finish}));
+    for(const draft of [undefined,source]){
+        assert.equal(await run(['｛replacement："spring，[]"'],'stop',draft),'(spring，[])');
+        assert.equal(await run(['{"replacement":"spring\nrain",}'],'stop',draft),'(spring\nrain)');
+        assert.equal(await run(['{"replacement":"unfinished','{"replacement":"rain"}'],'stop',draft),'(rain)');
+    }
+    for(const finish of ['length','max_tokens','unknown']){
+        const replies=['{"replacement":"summer"','{"replacement":"wrong"}'];
+        await assert.rejects(run(replies,finish));
+        assert.equal(replies.length,1);
+    }
+    const bad=['{"replacement":"unfinished','bad','unused'];
+    await assert.rejects(run(bad));
+    assert.deepEqual(bad,['unused']);
+    assert.throws(()=>rewriteResult('{"replacement":"a","replacement":"b"}',source,span));
 });
